@@ -135,8 +135,8 @@ export function registerEggChannels(): void {
     const egg = getEgg(eggId as string)
     if (!egg) throw new Error('egg not found')
     await closeForReplacement(egg.eggId)
-    cancelAllForEgg(egg.eggId)
     const name = restoreLatestBackup(egg.eggId, egg.dir)
+    cancelAllForEgg(egg.eggId)
     egg.manifest = loadManifest(egg.dir)
     initSchedules([egg]) // 还原回来的提醒重新装弹
     return { name }

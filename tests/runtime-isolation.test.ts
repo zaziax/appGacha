@@ -32,4 +32,23 @@ describe('isolated runtime data fixture', () => {
     } finally { await fixture.dispose() }
     expect(fs.existsSync(fixture.dir)).toBe(false)
   })
+
+  it('takes WAL from the closed original and keeps migration writes out of both original and draft', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'appgacha-migration-'))
+    sources.push(root)
+    const draft = path.join(root, 'draft')
+    const data = path.join(root, 'live/data')
+    fs.mkdirSync(path.join(draft, 'data'), { recursive: true })
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(draft, 'data/preview.txt'), 'preview only')
+    fs.writeFileSync(path.join(data, 'db-wal'), 'live WAL')
+    const fixture = createRuntimeFixture(draft, undefined, data)
+    try {
+      expect(fs.existsSync(path.join(fixture.dir, 'data/preview.txt'))).toBe(false)
+      expect(fs.readFileSync(path.join(fixture.dir, 'data/db-wal'), 'utf8')).toBe('live WAL')
+      fs.writeFileSync(path.join(fixture.dir, 'data/db-wal'), 'updated during migration')
+      expect(fs.readFileSync(path.join(data, 'db-wal'), 'utf8')).toBe('live WAL')
+      expect(fs.readdirSync(path.join(draft, 'data'))).toEqual(['preview.txt'])
+    } finally { await fixture.dispose() }
+  })
 })

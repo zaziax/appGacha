@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { installEggAtomically } from '../src/main/atomicEggInstall'
+import { installEggAtomically, upgradeEggAtomically } from '../src/main/atomicEggInstall'
 
 let root: string, source: string, destination: string
 beforeEach(() => {
@@ -91,5 +91,16 @@ it('does not leave a partial new capsule when copying fails', () => {
   vi.spyOn(fs, 'copyFileSync').mockImplementationOnce(() => { throw new Error('ENOSPC') })
   expect(() => installEggAtomically(source, target)).toThrow('ENOSPC')
   expect(fs.existsSync(target)).toBe(false)
+  oldIntact()
+})
+
+it('never creates a new capsule for a missing upgrade target', () => {
+  const target = path.join(root, 'shelf/Missing.gacha')
+  expect(() => upgradeEggAtomically(source, target, vi.fn())).toThrow('missing')
+  expect(fs.existsSync(target)).toBe(false)
+})
+
+it('rejects invalid candidates before touching the original', () => {
+  expect(() => upgradeEggAtomically(source, destination, () => { throw new Error('invalid manifest') })).toThrow('invalid manifest')
   oldIntact()
 })

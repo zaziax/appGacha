@@ -1,6 +1,7 @@
 import { utilityProcess } from 'electron'
 import path from 'node:path'
 import { EggContext } from '../eggs'
+import { trackEggWorker } from '../eggWorkers'
 
 // db 能力的宿主侧：真正的 SQL 在 dbWorker.ts（utilityProcess 独立进程）里跑，把 better-sqlite3
 // 的同步阻塞彻底隔离出主进程——恶意蛋跑 CROSS JOIN/递归 CTE 只会卡住它自己的子进程，
@@ -28,6 +29,7 @@ function getProc(ctx: EggContext): Electron.UtilityProcess {
   p = utilityProcess.fork(path.join(__dirname, 'dbWorker.js'), [], {
     env: { ...process.env, APPGACHA_DB_PATH: dbPath },
   })
+  trackEggWorker(ctx.eggId, p)
   p.on('message', (msg: { id: number; ok: boolean; value?: unknown; error?: string }) => {
     const pend = pending.get(msg.id)
     if (!pend) return

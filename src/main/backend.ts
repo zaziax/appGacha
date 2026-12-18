@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { BACKEND_ENTRY, BACKEND_MAX_BYTES, isBackendSpec, rpcJson, RPC_MAX_BYTES } from '../shared/backend'
 import type { EggContext } from './eggs'
+import { trackEggWorker } from './eggWorkers'
 import { requestBackendTrust } from './backendTrust'
 
 interface Pending {
@@ -59,6 +60,7 @@ async function start(ctx: EggContext, session: Session, win: BrowserWindow) {
   const worker = utilityProcess.fork(path.join(__dirname, 'backendWorker.js'), [], {
     serviceName: 'AppGacha Node', env, cwd: dataDir, stdio: 'ignore',
   })
+  trackEggWorker(ctx.eggId, worker)
   session.worker = worker
   worker.on('exit', () => {
     if (sessions.get(ctx) === session) sessions.delete(ctx)

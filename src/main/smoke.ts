@@ -36,6 +36,8 @@ export async function runUpgradeSmoke(): Promise<boolean> {
 
     // 假驱动：改一行代码就算升级成功
     const result = await runUpgrade(eggId, '冒烟升级愿望', 'zh', () => {}, async (job) => {
+      if (fs.existsSync(path.join(job.stagingDir, 'data'))) throw new Error('Live data leaked into the upgrade draft')
+      fs.writeFileSync(path.join(dir, 'data', 'marker.txt'), 'newer than backup', 'utf-8')
       fs.writeFileSync(path.join(job.stagingDir, 'app.js'), 'document.body.textContent = "smoke v2"', 'utf-8')
       return { ok: true, rounds: 1, turns: 1 }
     })
@@ -46,7 +48,7 @@ export async function runUpgradeSmoke(): Promise<boolean> {
     const upgraded =
       result.ok === true &&
       code.includes('smoke v2') &&
-      marker === 'precious' &&
+      marker === 'newer than backup' &&
       manifest.version === '1.1.0' &&
       manifest.eggId === eggId &&
       manifest.wish === '原始愿望' &&

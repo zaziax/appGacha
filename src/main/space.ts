@@ -3,6 +3,7 @@ import path from 'node:path'
 import { EggContext, getEgg } from './eggs'
 import { prepareEggSession, openEgg, closeEggWindowAndWait } from './eggWindow'
 import * as registry from './registry'
+import { waitForEggWorkers } from './eggWorkers'
 import { getSpaceConfig, setSpaceConfig, SpaceConfig } from './settings'
 import { onEggClosed } from './net/coordinator'
 import { trackEggOpen } from './telemetry'
@@ -129,6 +130,7 @@ export async function closeForReplacement(eggId: string): Promise<void> {
   destroyView(eggId)
   await closeEggWindowAndWait(eggId)
   if (inSpace) await new Promise(resolve => setTimeout(resolve, 400))
+  await waitForEggWorkers(eggId)
   if (registry.isEggActive(eggId)) throw new Error('Close all app views before replacing this version')
 }
 

@@ -12,6 +12,8 @@ import { createRuntimeFixture, type RuntimeFixture } from './runtimeFixture'
 export type VerificationStatus = 'passed' | 'failed' | 'not-run'
 export interface TestEggOptions {
   screenshotTo?: string
+  /** Host-only source for migration probes of a closed capsule. */
+  migrationDataDir?: string
   signal?: AbortSignal
   scenarios?: RuntimeScenario[]
 }
@@ -52,7 +54,7 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
       throw new Error(`eggId 与已注册的蛋冲突: ${manifest.eggId}`)
     }
     if (existing && isEggActive(manifest.eggId)) throw new Error('Cannot snapshot an egg while another window or Space view is using it')
-    fixture = createRuntimeFixture(dir, opts?.signal)
+    fixture = createRuntimeFixture(dir, opts?.signal, opts?.migrationDataDir)
     ctx = registerTestEgg(fixture.dir)
     ephemeralRegistered = true
   } catch (e) {
