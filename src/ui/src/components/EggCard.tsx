@@ -50,7 +50,7 @@ const BTN = 40             // 菜单按钮直径
 const springPop = { type: 'spring' as const, stiffness: 380, damping: 18, mass: 0.7 }
 
 export function EggCard({ egg, selected, dimmed, onSelect, onToast, onChanged, onUpgrade, onRequestLogin, categories, categoryId, onSetCategory, syncStatus, onSyncEgg }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const pageActive = useContext(CapsulePageActive)
   const [detailOpen, setDetailOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
@@ -231,7 +231,7 @@ export function EggCard({ egg, selected, dimmed, onSelect, onToast, onChanged, o
 
         {/* 名字 */}
         <div className={`mt-1.5 text-[12px] font-extrabold text-text max-w-[96px] truncate text-center transition-opacity ${selected ? 'opacity-0' : ''}`}>
-          {egg.name}
+          {egg.backend && <span className="mr-1 text-[10px] text-muted">Node</span>}{egg.name}
         </div>
       </div>
 
@@ -326,6 +326,9 @@ export function EggCard({ egg, selected, dimmed, onSelect, onToast, onChanged, o
               <h3 className="text-lg font-extrabold text-center text-text">{egg.name}</h3>
               <div className="text-xs font-bold text-muted text-center mb-4">v{egg.version} · {egg.folder}</div>
 
+              {egg.backend && <p className="mb-3 rounded-xl bg-cream px-3 py-2 text-xs text-text">
+                {i18n.language.startsWith('zh') ? 'Node.js 后台 · 授权后可读写本机文件、联网和运行程序。关闭所有视图后需重新授权。' : 'Node.js backend · Can access files, the internet and other programs after approval. Closing all views ends the grant.'}
+              </p>}
               {egg.permissions.length > 0 && (
                 <div className="flex gap-1.5 flex-wrap mb-4">
                   {egg.permissions.map(p => (

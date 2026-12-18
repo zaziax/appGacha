@@ -1,6 +1,6 @@
 /** Runtime evidence is local to one test window; never telemetry or a model instruction. */
 export interface RuntimeDiagnostic {
-  kind: 'resource' | 'exception' | 'unhandled-rejection' | 'console' | 'csp' | 'preload' | 'navigation' | 'crash' | 'observer' | 'cancelled' | 'scenario'
+  kind: 'resource' | 'exception' | 'unhandled-rejection' | 'console' | 'csp' | 'preload' | 'navigation' | 'crash' | 'observer' | 'cancelled' | 'scenario' | 'design'
   source: 'network' | 'runtime' | 'log' | 'page' | 'electron' | 'test'
   message: string
   url?: string

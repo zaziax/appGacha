@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getEgg, loadManifest, registerEgg } from './eggs'
-import { closeEggWindowAndWait } from './eggWindow'
+import { closeForReplacement } from './space'
 import { setTimeout as delay } from 'node:timers/promises'
 import { getAiSettings } from './settings'
 import { appRoot, dataRoot } from './paths'
@@ -272,7 +272,7 @@ export async function resumeGacha(
       if (!egg) throw new Error('Original app no longer exists; the upgrade draft was preserved')
       if (egg) {
         // 升级续建同样：先关蛋窗口再拷 data，避免 -shm/-wal 文件锁
-        await closeEggWindowAndWait(cp.realEggId!)
+        await closeForReplacement(cp.realEggId!)
         const dataDir = path.join(egg.dir, 'data')
         if (fs.existsSync(dataDir)) {
           onProgress({ stage: 'clack', detail: { key: 'pipe.migrate' } })
@@ -297,7 +297,7 @@ export async function resumeGacha(
           m.createdBy = { model: getAiSettings()?.model ?? 'unknown', pipelineVersion: PIPELINE_VERSION }
           m.upgrades = [...(egg.manifest.upgrades ?? []), { wish: cp.wish, at: new Date().toISOString(), model: getAiSettings()?.model ?? 'unknown' }]
         })
-        await closeEggWindowAndWait(cp.realEggId!)
+        await closeForReplacement(cp.realEggId!)
         signal.throwIfAborted()
         try {
           swapCode(stagingDir, egg.dir)
@@ -370,7 +370,7 @@ export async function runUpgrade(
   try {
     // 升级前先关蛋窗口并等它真正关闭：渲染进程退出 → SQLite 释放 -shm/-wal 句柄，
     // 否则下面整蛋备份 / data 复制会撞 Windows 文件锁（UNKNOWN: unknown error）。
-    await closeEggWindowAndWait(eggId)
+    await closeForReplacement(eggId)
     // ① 投币：整蛋备份（含数据），然后代码入舱（data/ 不进舱，不给智能体碰真实数据）
     onProgress({ stage: 'coin', detail: { key: 'pipe.backup', params: { name: egg.manifest.name } } })
     backupEgg(eggId, egg.dir)
@@ -441,7 +441,7 @@ export async function runUpgrade(
       return { ok: false, error: result.error, pendingBuildId: result.checkpointed ? path.basename(stagingDir) : undefined }
     }
     // ③ 机芯咔咔：在旧数据副本上做启动检查（不代表旧数据下的完整业务场景已通过）
-    await closeEggWindowAndWait(eggId)
+    await closeForReplacement(eggId)
     signal.throwIfAborted()
     const dataDir = path.join(egg.dir, 'data')
     if (fs.existsSync(dataDir)) {
@@ -473,7 +473,7 @@ export async function runUpgrade(
       m.upgrades = [...(egg.manifest.upgrades ?? []),
         { wish: upgradeWish, at: new Date().toISOString(), model: getAiSettings()?.model ?? 'unknown' }]
     })
-    await closeEggWindowAndWait(eggId)
+    await closeForReplacement(eggId)
     signal.throwIfAborted()
     try {
       logLine('[pipeline] runUpgrade swapCode start:', { stagingDir, eggDir: egg.dir })

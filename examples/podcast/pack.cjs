@@ -1,0 +1,11 @@
+const path = require('node:path')
+const fs = require('node:fs')
+const { validateEgg } = require('../../dist/main/validate')
+const { packGacha } = require('../../dist/main/gachaPkg')
+
+const source = path.join(__dirname, 'app')
+const issues = validateEgg(source)
+if (issues.length) throw new Error(JSON.stringify(issues))
+const out = path.join(__dirname, 'out', 'Airpost.gacha')
+fs.mkdirSync(path.dirname(out), { recursive: true })
+packGacha(source, out, { includeData: false }).then(() => console.log(out))

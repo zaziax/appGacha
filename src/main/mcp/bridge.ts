@@ -1,3 +1,4 @@
+import { BACKEND_MAX_BYTES } from '../../shared/backend'
 import { createServer, type Server } from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -33,7 +34,7 @@ export class McpBridge {
         const chunks: Buffer[] = []
         for await (const chunk of req) {
           bytes += chunk.length
-          if (bytes > 2 * 1024 * 1024) { reply(413, { error: 'Request exceeds 2MB' }); return }
+          if (bytes > 5 * 1024 * 1024) { reply(413, { error: 'Request exceeds 5MB' }); return }
           chunks.push(Buffer.from(chunk))
         }
         if (!this.auth.has(owner)) { reply(401, { error: 'Connection revoked' }); return }
@@ -78,8 +79,10 @@ export class McpBridge {
       case 'create_draft': return this.drafts.create(owner, str('name', 80), str('wish'))
       case 'list_drafts': return this.drafts.list(owner)
       case 'list_files': return { text: this.drafts.files(owner, str('draft_id', 36)) }
-      case 'read_file': return { text: this.drafts.read(owner, a.draft_id, str('path', 240), a.start_line as number | undefined, a.end_line as number | undefined) }
-      case 'write_file': return this.drafts.write(owner, a.draft_id, str('path', 240), str('content', 512000), str('expected_hash', 64))
+      case 'search_files': return { text: this.drafts.search(owner, a.draft_id, str('query', 300)) }
+      case 'search_icon': return { text: this.drafts.icons(a.keywords) }
+      case 'read_file': return this.drafts.read(owner, a.draft_id, str('path', 240), a.start_line as number | undefined, a.end_line as number | undefined)
+      case 'write_file': return this.drafts.write(owner, a.draft_id, str('path', 240), str('content', BACKEND_MAX_BYTES), str('expected_hash', 64))
       case 'edit_file': return this.drafts.write(owner, a.draft_id, str('path', 240), str('new_text', 512000), str('expected_hash', 64), str('old_text', 512000))
       case 'check_draft': return this.drafts.check(owner, a.draft_id, a.scenarios as RuntimeScenario[] | undefined)
       case 'get_job': return this.drafts.waitJob(owner, str('job_id', 36), a.wait_ms as number | undefined)

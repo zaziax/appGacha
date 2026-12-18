@@ -28,7 +28,7 @@ export interface TestResult {
   coverage: { resources: VerificationStatus; startup: VerificationStatus; nonBlank: VerificationStatus; widgetGeometry: VerificationStatus; scenarios: VerificationStatus }
   scenarios: RuntimeScenarioResult[]
   aborted: boolean
-  environment: { ai: 'mock'; network: 'disabled'; notifications: 'simulated'; schedule: 'storage-only'; fileDialogs: 'cancelled' }
+  environment: { backend?: 'disabled'; ai: 'mock'; network: 'disabled'; notifications: 'simulated'; schedule: 'storage-only'; fileDialogs: 'cancelled' }
 }
 
 // test_egg：按正式运行时规则离屏起蛋，收集报错、检测白屏、截图落盘。egg.ai 走 mock。
@@ -87,6 +87,7 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
 
   try {
     if (signal.aborted) throw abortReason(signal)
+    if (ctx.manifest.backend) result.environment.backend = 'disabled'
     win = createEggWindow(ctx, { show: false, deferLoad: true, testMode: true })
     const contents = win.webContents
     contents.on('console-message', event => {
@@ -122,9 +123,27 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
     const view = await evaluate(`(() => {
       const body = document.body?.cloneNode(true);
       body?.querySelectorAll('#__egg_titlebar, #__egg_confirm, script, style').forEach(node => node.remove());
-      return { textLen:(body?.textContent ?? '').trim().length, nodeCount:body?.querySelectorAll('*').length ?? 0 };
+      return { textLen:(body?.textContent ?? '').trim().length, nodeCount:body?.querySelectorAll('*').length ?? 0,
+        graphic: !!body?.querySelector('canvas,svg,img,video') };
     })()`)
-    result.blank = view.textLen === 0 && view.nodeCount < 3
+    result.blank = view.textLen === 0 && view.nodeCount < 3 && !view.graphic && ctx.manifest.window?.type !== 'widget'
+    // Inspect rendered controls, including script-created labels and CSS icons. User content
+    // and emoji selection controls are valid. Never scan arbitrary source or user data.
+    const inspectActions = async () => {
+      const misuse = await evaluate(String.raw`(() => {
+        const emoji = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u
+        const buttons = document.querySelectorAll('button, [role="button"], [role="menuitem"], input[type="button"], input[type="submit"]')
+        for (const el of buttons) {
+          if (el.closest('#__egg_titlebar, #__egg_confirm, [data-emoji-picker], [data-user-content]') ||
+              !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue
+          const text = el instanceof HTMLInputElement ? el.value : el.innerText
+          if (emoji.test(text) || emoji.test(getComputedStyle(el,'::before').content) || emoji.test(getComputedStyle(el,'::after').content)) return true
+        }
+        return false
+      })()`)
+      if (misuse) evidence.add({ kind: 'design', source: 'test', message: 'Use SVG icons or text for actions. Mark emoji pickers with data-emoji-picker and user content with data-user-content.' })
+    }
+    await inspectActions()
     result.coverage.nonBlank = result.blank ? 'failed' : 'passed'
 
     // widget 专项运行时验收：逐页检查根溢出、不可达裁切和交互控件越界。
@@ -133,21 +152,19 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
         const issues = []
         const vw = window.innerWidth
         const vh = window.innerHeight
-        const shell = document.querySelector('[data-widget-shell]')
         const surface = document.querySelector('[data-widget-surface]')
-        if (!shell || !surface) return ['Widget Shell 未在运行时挂载']
 
         const rootOverflow = document.documentElement.scrollWidth > vw + 1 ||
           document.documentElement.scrollHeight > vh + 1 ||
           document.body.scrollWidth > vw + 1 || document.body.scrollHeight > vh + 1
-        if (rootOverflow) issues.push('根页面超出透明窗口；只能在 .widget-scroll 内滚动')
+        if (rootOverflow) issues.push('根页面超出透明窗口，请将滚动限制在内部区域')
 
-        const sr = surface.getBoundingClientRect()
+        const sr = surface?.getBoundingClientRect() ?? { left:0, top:0, right:vw, bottom:vh }
         if (sr.left < -1 || sr.top < -1 || sr.right > vw + 1 || sr.bottom > vh + 1) {
           issues.push('data-widget-surface 超出透明窗口边界')
         }
         const safeInset = Math.min(sr.left, sr.top, vw - sr.right, vh - sr.bottom)
-        if (safeInset < 8) {
+        if (surface && safeInset < 8) {
           issues.push('可见实体与窗口边缘的透明安全带不足 8px，容易暴露矩形边界')
         }
 
@@ -166,21 +183,32 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
         }
         const auditPage = page => {
           const name = page.getAttribute('data-widget-page') || '未命名页'
-          const clipped = page.scrollHeight > page.clientHeight + 2 || page.scrollWidth > page.clientWidth + 2
-          if (clipped && !page.querySelector('.widget-scroll')) {
-            issues.push('页面「' + name + '」内容被裁切且没有 .widget-scroll')
+          const scrolls = (el, axis) => ['auto','scroll'].includes(getComputedStyle(el)['overflow' + axis])
+          if (page !== document.body && ((page.scrollHeight > page.clientHeight + 2 && !scrolls(page, 'Y')) ||
+              (page.scrollWidth > page.clientWidth + 2 && !scrolls(page, 'X')))) {
+            issues.push('页面「' + name + '」内容溢出且不可滚动')
           }
           const controls = page.querySelectorAll('button, input, select, textarea, [role="button"], a[href]')
           for (const control of controls) {
             if (!visible(control)) continue
             const r = control.getBoundingClientRect()
-            if (r.left < sr.left - 1 || r.top < sr.top - 1 || r.right > sr.right + 1 || r.bottom > sr.bottom + 1) {
+            let left = r.left, top = r.top, right = r.right, bottom = r.bottom
+            let clipped = false
+            for (let parent = control.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+              const box = parent.getBoundingClientRect(), style = getComputedStyle(parent)
+              if (scrolls(parent, 'X')) { left = box.left; right = box.right }
+              else if (['hidden','clip'].includes(style.overflowX) && (left < box.left - 1 || right > box.right + 1)) clipped = true
+              if (scrolls(parent, 'Y')) { top = box.top; bottom = box.bottom }
+              else if (['hidden','clip'].includes(style.overflowY) && (top < box.top - 1 || bottom > box.bottom + 1)) clipped = true
+            }
+            if (clipped || left < sr.left - 1 || top < sr.top - 1 || right > sr.right + 1 || bottom > sr.bottom + 1) {
               const label = control.getAttribute('aria-label') || control.textContent?.trim().slice(0, 24) || control.tagName.toLowerCase()
               issues.push('页面「' + name + '」控件「' + label + '」超出可见实体，可能被裁切')
             }
           }
         }
 
+        auditPage(document.body)
         for (const page of pages) {
           for (const other of pages) {
             other.setAttribute('data-active', String(other === page))
@@ -207,6 +235,7 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
       if (failed) evidence.add({ kind: 'scenario', source: 'test', message: `${failed.name}: ${failed.error ?? 'Scenario failed'}` })
       // Let queued rejection/error events from the final interaction reach the main process.
       await waitForRuntime(100, signal)
+      await inspectActions()
     }
 
     if (opts?.screenshotTo || ctx.manifest.window?.type === 'widget') {
@@ -215,6 +244,10 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
         const size = image.getSize()
         const bitmap = image.toBitmap()
         if (size.width > 4 && size.height > 4 && bitmap.length === size.width * size.height * 4) {
+          if (!bitmap.some((value, i) => i % 4 === 3 && value > 4)) {
+            result.blank = true
+            result.coverage.nonBlank = 'failed'
+          }
           let visibleAtEdge = 0
           let edgePixels = 0
           const band = Math.min(3, Math.floor(Math.min(size.width, size.height) / 2))

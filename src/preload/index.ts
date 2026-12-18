@@ -194,6 +194,9 @@ ipcRenderer.on('egg:net:event', (_e, roomId: string, type: string, payload: any)
 
 contextBridge.exposeInMainWorld('egg', {
   hostApiVersion: '1',
+  backend: {
+    call: (method: string, params?: unknown, preview?: unknown) => invoke('egg:backend:call', method, params, preview)
+  },
   storage: {
     get: (key: string) => invoke('egg:storage:get', key),
     set: (key: string, value: unknown) => invoke('egg:storage:set', key, value),

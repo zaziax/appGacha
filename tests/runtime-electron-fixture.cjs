@@ -33,6 +33,7 @@ function fixture(name, script, extraHead = '', permissions = []) {
 app.whenReady().then(async () => {
   const { testEgg, registerCapabilities } = require(path.join(root, 'main/runtime.cjs'))
   registerCapabilities()
+  await require('./runtime-backend.cjs')(root, fixture, require(path.join(root, 'main/runtime.cjs')))
   const scenarios = [{ name: 'Button changes count', steps: [
     { action: 'click', selector: '#start' },
     { action: 'assert', selector: '#count', property: 'text', equals: '1' },
@@ -62,6 +63,24 @@ app.whenReady().then(async () => {
     assert.equal(BrowserWindow.getAllWindows().length, 0, `${name}: leaked a window`)
     assert.equal(await lastTestSession.protocol.isProtocolHandled('egg'), false, `${name}: retained test protocol handler`)
   }
+  for (const [name, script, ok] of [
+    ['free', "document.body.innerHTML='<canvas width=120 height=80></canvas>'; document.querySelector('canvas').getContext('2d').fillRect(15,15,50,50)", true],
+    ['transparent', "document.body.innerHTML='<canvas width=120 height=80></canvas>'", false],
+    ['clipped', "document.querySelector('button').style='position:absolute; left:-25px'", false],
+    ['scroll', "document.body.innerHTML='<div style=\"height:80px;overflow:auto\"><div style=\"height:900px\">🌻</div><button>Go</button></div>'", true],
+    ['action', "document.querySelector('button').textContent='🚀 Launch'", false],
+    ['picker', "document.querySelector('button').textContent='🌻'; document.querySelector('button').setAttribute('data-emoji-picker','')", true],
+  ]) {
+    const source = fixture('widget-' + name, script, '<style>body{margin:16px}</style>')
+    const file = path.join(source, 'manifest.json')
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), window:{type:'widget',width:300,height:200} }))
+    const result = await testEgg(source)
+    assert.equal(result.ok, ok, name + ': ' + JSON.stringify(result))
+    if (name === 'action') assert.ok(result.diagnostics.some(d => d.kind === 'design'))
+    if (name === 'transparent') assert.equal(result.blank, true)
+    if (name === 'clipped') assert.ok(result.widgetIssues.length)
+  }
+  console.log('PASS custom widget geometry, empty canvas, scrolling and rendered icon usage')
   const storageSource = fixture('storage-isolation', "await egg.storage.set('count',99); document.querySelector('#count').textContent=String(await egg.storage.get('count'));", '', ['storage'])
   fs.mkdirSync(path.join(storageSource, 'data'))
   fs.writeFileSync(path.join(storageSource, 'data/storage.json'), '{"count":0}')

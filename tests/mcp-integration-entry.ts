@@ -1,3 +1,4 @@
+export { cliLauncher } from '../src/main/mcp/cliLauncher'
 export { McpAuth } from '../src/main/mcp/auth'
 export { McpDrafts } from '../src/main/mcp/drafts'
 export { McpBridge } from '../src/main/mcp/bridge'

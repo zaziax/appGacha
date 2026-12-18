@@ -1,3 +1,4 @@
+import { BACKEND_ENTRY, BACKEND_MAX_BYTES } from '../shared/backend'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -5,7 +6,7 @@ import { isPrivateProjectSegment } from './projectIndex'
 
 const PROTECTED = new Set(['base.css', 'icons.svg', 'widget.css', 'widget.js'])
 const MAX_BYTES = 500 * 1024
-const TEXT_EXT = new Set(['.js', '.mjs', '.html', '.css', '.json', '.md', '.txt', '.svg'])
+const TEXT_EXT = new Set(['.js', '.cjs', '.mjs', '.html', '.css', '.json', '.md', '.txt', '.svg'])
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /** No shell, symlinks, private task state, or traversal. Imports have different semantics. */
@@ -35,6 +36,10 @@ export class WorkspaceTools {
   constructor(private root: string) {}
 
   read(relative: string, startLine = 1, endLine?: number): string {
+    return this.readWithHash(relative, startLine, endLine).text
+  }
+
+  readWithHash(relative: string, startLine = 1, endLine?: number) {
     const target = resolveWorkspacePath(this.root, relative)
     if (!Number.isInteger(startLine) || startLine < 1 || (endLine !== undefined && (!Number.isInteger(endLine) || endLine < startLine))) throw new Error('Invalid 1-based line range')
     if (!TEXT_EXT.has(path.extname(target).toLowerCase())) throw new Error('Only text source files can be read')
@@ -42,6 +47,7 @@ export class WorkspaceTools {
     const content = fs.readFileSync(target, 'utf8')
     const revision = hash(content)
     this.readHashes.set(target, revision)
+    const result = (text: string) => ({ text, sha256: revision })
     const lines = content.split(/\r?\n/)
     const end = Math.min(endLine ?? startLine + 249, startLine + 499, lines.length)
     if (startLine > lines.length) throw new Error(`File has ${lines.length} lines`)
@@ -51,14 +57,14 @@ export class WorkspaceTools {
     for (let i = startLine - 1; i < end; i++) {
       const line = `${i + 1}: ${lines[i]}`
       if (length + line.length > 20_000) {
-        if (selected.length === 0) return `${relative}\nsha256=${revision}\n[Line ${i + 1} exceeds read limit; use search or exact edit. No partial source returned.]`
+        if (selected.length === 0) return result(`${relative}\nsha256=${revision}\n[Line ${i + 1} exceeds read limit; use search or exact edit. No partial source returned.]`)
         break
       }
       selected.push(line)
       length += line.length + 1
       last = i + 1
     }
-    return `${relative}\nsha256=${revision}\nlines ${startLine}-${last}/${lines.length}\n${selected.join('\n')}\n${last < lines.length ? `[PARTIAL FILE: continue at start_line=${last + 1}; do not overwrite using this fragment.]` : startLine > 1 ? '[PARTIAL FILE: earlier lines omitted.]' : '[COMPLETE FILE]'}`
+    return result(`${relative}\nsha256=${revision}\nlines ${startLine}-${last}/${lines.length}\n${selected.join('\n')}\n${last < lines.length ? `[PARTIAL FILE: continue at start_line=${last + 1}; do not overwrite using this fragment.]` : startLine > 1 ? '[PARTIAL FILE: earlier lines omitted.]' : '[COMPLETE FILE]'}`)
   }
 
   private checkRevision(target: string, expectedHash?: string): void {
@@ -68,7 +74,8 @@ export class WorkspaceTools {
 
   write(relative: string, content: string, expectedHash?: string): string {
     const target = resolveWorkspacePath(this.root, relative, true)
-    if (Buffer.byteLength(content) > MAX_BYTES) throw new Error('File exceeds 500KB')
+    const limit = relative === BACKEND_ENTRY ? BACKEND_MAX_BYTES : MAX_BYTES
+    if (Buffer.byteLength(content) > limit) throw new Error('File exceeds ' + limit / 1024 + 'KB')
     this.checkRevision(target, expectedHash)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     const temp = path.join(path.dirname(target), `.write-${randomUUID()}.tmp`)
@@ -102,7 +109,7 @@ export class WorkspaceTools {
       let content: string
       try {
         const target = resolveWorkspacePath(this.root, file)
-        if (fs.statSync(target).size > MAX_BYTES) continue
+        if (fs.statSync(target).size > (file === BACKEND_ENTRY ? BACKEND_MAX_BYTES : MAX_BYTES)) continue
         content = fs.readFileSync(target, 'utf8')
       } catch { continue }
       const lines = content.split(/\r?\n/)
@@ -116,4 +123,12 @@ export class WorkspaceTools {
     }
     return `${matches.join('\n') || 'No matches in searchable source files.'}${truncated ? '\n[More matches omitted; narrow the query.]' : ''}`
   }
+}
+
+export function searchIcons(template: string, keywords: unknown): string {
+  if (!Array.isArray(keywords) || !keywords.length || keywords.length > 20 ||
+      keywords.some(k => typeof k !== 'string' || !k.trim() || k.length > 100)) throw new Error('Provide 1 to 20 icon keywords')
+  const manifest = JSON.parse(fs.readFileSync(path.join(template, 'icons-manifest.json'), 'utf8')) as Record<string, unknown> | string[]
+  const icons = Array.isArray(manifest) ? manifest : Object.keys(manifest)
+  return icons.filter(icon => typeof icon === 'string' && keywords.some(word => icon.toLowerCase().includes(word.toLowerCase()))).slice(0, 30).join(', ') || 'No matching icons. Use standard names from the guide.'
 }

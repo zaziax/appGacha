@@ -1,3 +1,4 @@
+import { isBackendSpec, BACKEND_ENTRY, BACKEND_MAX_BYTES } from '../shared/backend'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -66,6 +67,11 @@ export function loadManifest(dir: string): EggManifest {
   if (!m.eggId || typeof m.eggId !== 'string') throw new Error('manifest: eggId missing')
   // eggId 会成为 egg:// 的 hostname（小写），统一小写避免大小写不一致
   if (m.eggId !== m.eggId.toLowerCase()) throw new Error('manifest: eggId must be lowercase')
+  if (m.backend !== undefined) {
+    if (!isBackendSpec(m.backend)) throw new Error('manifest: invalid Node backend')
+    const file = fs.lstatSync(path.join(dir, BACKEND_ENTRY))
+    if (!file.isFile() || file.size > BACKEND_MAX_BYTES) throw new Error('manifest: invalid backend.cjs')
+  }
   if (!m.name) throw new Error('manifest: name missing')
   if (!m.hostApiVersion) throw new Error('manifest: hostApiVersion missing')
   if (!Array.isArray(m.permissions)) throw new Error('manifest: permissions missing')

@@ -1,12 +1,36 @@
-# 外部智能体 / MCP（实验功能，0.1.2 起）
+# 外部智能体接入 · CLI 与 MCP
 
 AppGacha 是 MCP **Server**：外部智能体编写代码，AppGacha 提供模板、规范、宿主 API、隔离运行检查、预览和入柜。不会转交 fcDriver 再生成，不扣平台生成积分。成品应用运行时的 `egg.ai` 仍走 AppGacha 的 AI 配置，可能产生另外的费用。
 
-## 连接使用
+## 命令行接入
+
+在当前开发版打开「设置 → 外部智能体」，启用本地 CLI / MCP，输入连接名并点击「创建 CLI」。复制该连接的命令交给有本地终端权限的智能体，先运行 `--help`。下文的 `appgacha` 代表复制命令里 `--help` 前面的整段启动器路径。请保留引号，Windows 使用 PowerShell。无需更改全局 PATH。
+
+```sh
+appgacha tools
+appgacha guide --topic overview
+appgacha guide --topic guides/backend
+appgacha create --name Radio --wish "A podcast inbox"
+appgacha files --draft-id ID
+appgacha read --draft-id ID --path manifest.json
+appgacha write --draft-id ID --path manifest.json --expected-hash SHA256 --content - < manifest.json
+appgacha bundle --entry ./src/server.ts --draft-id ID --expected-hash new
+appgacha check --draft-id ID --scenarios - < scenarios.json
+appgacha preview --draft-id ID --output preview.png
+appgacha install --draft-id ID
+```
+
+上述示例使用 POSIX shell 的输入重定向。PowerShell 可改用 `Get-Content -Raw -Encoding utf8 .\manifest.json | & '启动器路径' write --draft-id ID --path manifest.json --expected-hash SHA256 --content -`。也可用 `--input -` 传入整个 JSON 参数对象。命令输出 JSON，失败时以非零状态退出。检查和安装默认等待任务完成，使用 `--async` 可先取 job_id。运行 `appgacha <命令> --help` 查看独立参数。
+
+`bundle` 在作者本地处理已有 JS 或 TS 工程和已安装的依赖，写入草稿的 backend.cjs。先在清单声明后台。更新已有文件时使用 read 返回的 sha256。只生成本地文件可使用 `bundle --entry ./src/server.ts --output backend.cjs`。这个本地命令无需连接宿主，现有 MCP 客户端可通过 write_file 提交相同产物。[桌面运行时与信任规则](desktop-runtime.md)
+
+CLI 启动器和凭据位于当前用户的 `mcp/cli/<id>/`。启动器路径可复制，token 文件须保密。同一系统账户下的程序有可能使用该授权。撤销后凭据失效并删除本地启动器。每次创建连接获得独立的草稿空间。
+
+## MCP 连接
 
 1. 安装并启动 AppGacha 0.1.2 或更新版本。开发者也可构建后启动本地开发版；0.1.1 及更早版本不包含此功能。
-2. 设置 → **外部智能体** → **启用本地 MCP**。
-3. 给连接命名，创建后复制一次性 JSON 到智能体客户端的 MCP 配置；外层格式可能需要按客户端调整。JSON 含连接密钥，不要公开。
+2. 设置 → **外部智能体** → **启用本地 CLI / MCP**。
+3. 给连接命名，点击「创建 MCP」后复制一次性 JSON 到智能体客户端的 MCP 配置；外层格式可能需要按客户端调整。JSON 含连接密钥，不要公开。
 4. 保持 AppGacha 运行。连接器不自动启动应用或开启开关。连接器使用安装时自带的 Electron，设置 `ELECTRON_RUN_AS_NODE=1`；不要求用户另装 Node。
 5. 请求智能体读取 AppGacha 的规范、创建并检查应用。授权连接可将验证通过的新应用直接入柜，**无需再切回 AppGacha 确认**。不会自动打开应用，也不覆盖已有应用。客户端自己的工具审批策略仍由用户控制。
 
@@ -14,7 +38,7 @@ AppGacha 是 MCP **Server**：外部智能体编写代码，AppGacha 提供模�
 
 > 使用 AppGacha MCP 帮我创建一个能保存训练记录的桌面运动计划应用。先读取 overview 和 api 规范，用宿主能力实现，检查添加训练记录的交互。修复失败检查，不要删除它们。展示预览，然后添加到收藏柜，等待任务返回 installed=true 后再告知我成功。
 
-第一版仅适用于能启动本地 **stdio MCP** 服务的客户端，不支持只能连接远程服务的云端客户端。不会自动编辑第三方客户端配置；不同产品的订阅不一定包含 API 或 MCP 使用能力。
+MCP 入口适用于能启动本地 **stdio MCP** 服务的客户端，不支持只能连接远程服务的云端客户端。不会自动编辑第三方客户端配置；不同产品的订阅不一定包含 API 或 MCP 使用能力。
 
 ## 工具契约
 
@@ -23,6 +47,7 @@ AppGacha 是 MCP **Server**：外部智能体编写代码，AppGacha 提供模�
 | `get_guide` | `overview`、`api`、`icons` 或 `guides/<topic>`，来自当前宿主随包规范 |
 | `create_draft` / `list_drafts` | 创建独立草稿；只列出该连接的草稿 |
 | `list_files` / `read_file` | 实时依赖索引、带行号及 SHA-256 的源码读取 |
+| `search_files` / `search_icon` | 搜索草稿中的文字或查询内置 Lucide 图标名 |
 | `write_file` / `edit_file` | 限定草稿内的文件操作；已有文件要求最新哈希，新文件用 `expected_hash: "new"` |
 | `check_draft` | 启动结构、启动和可选交互检查，返回 job ID |
 | `get_job` / `cancel_job` | 查询/取消该连接的任务；查询推荐 `wait_ms: 10000`，最多等待 10 秒，减少空轮询；取消不删草稿 |
@@ -37,11 +62,11 @@ AppGacha 是 MCP **Server**：外部智能体编写代码，AppGacha 提供模�
 
 ## 安全及数据边界
 
-- 默认关闭。每个连接独立随机 256 位密钥，宿主只保存哈希，原密钥仅在创建时显示一次。丢失需撤销后重建。
+- 默认关闭。每个连接独立随机 256 位密钥，服务端只保存哈希，MCP 客户端的原密钥仅在创建时显示一次。CLI 凭据由本机启动器读取。丢失需撤销后重建。
 - 撤销后禁止后续访问并取消该连接正在执行的任务；草稿保留供用户清理，不转交其他连接。关闭 MCP 停止桥接和任务，但保留连接记录供主动重新开启。
 - 源码、诊断和预览可能进入外部模型服务商。这是用户主动连接功能，与匿名统计开关无关；不会因此自动上传至 AppGacha API，也不扩充现有遥测。
 - 不开放已有应用列表、真实用户数据、API 密钥、账号令牌、任意命令、任意路径、远程执行、删除工具或云端分享。
-- 宿主文件和私有数据受保护。单文件写入最多 500KB，源码总计最多 5MB / 128 文件；每连接最多 8 个未入柜草稿，全局 24 个；最多 8 个连接。
+- 宿主文件和私有数据受保护。前端单文件写入最多 500 KiB，backend.cjs 最多 2 MiB，源码总计最多 5MB / 128 文件；每连接最多 8 个未入柜草稿，全局 24 个；最多 8 个连接。
 - 检查和安装期间锁定草稿；验证后改文件会失效。安装在目标扭蛋架目录中创建无 `.gacha` 后缀的临时候选目录，复制草稿并裁剪资源后独立复验，比较源码及候选目录指纹，再同盘重命名和注册。支持草稿与扭蛋架位于不同磁盘/卷；不会跨盘 rename。只新增，不覆盖、不自动打开应用。
 - MCP 检查/安装与内置构建共用互斥状态，更新器不会在其间重启。单纯编辑另一个外部草稿不阻塞内置生成。
 - 检查使用与内置生成相同的隔离数据、模拟 AI 和外部副作用限制，不把测试数据复制进成品。验证通过并不等于生成代码绝对安全，运行期能力沙箱仍是必要防线。

@@ -1,3 +1,4 @@
+import { cliLauncher } from './cliLauncher'
 import { app } from 'electron'
 import path from 'node:path'
 import { McpAuth } from './auth'
@@ -18,6 +19,16 @@ function createHost() {
   const root = path.join(app.getPath('userData'), 'mcp')
   const endpointFile = path.join(root, 'endpoint.json')
   const auth = new McpAuth(path.join(root, 'connections.json'))
+  const launcher = (id: string) => cliLauncher(root, id, process.execPath, path.join(app.getAppPath(), 'dist', 'agent', 'cli.js'))
+  const cliCommands = new Map<string, string>()
+  for (const connection of auth.list()) {
+    if (!connection.cli) continue
+    try {
+      const cli = launcher(connection.id)
+      cli.refresh()
+      cliCommands.set(connection.id, cli.command)
+    } catch { /* Missing credential. Keep the grant visible for revocation. */ }
+  }
   const drafts = new McpDrafts(path.join(root, 'drafts'), appRoot('template'), dataRoot('eggs'), {
     allowed: owner => auth.has(owner), busy: isGachaBusy, activity: setExternalBuildActive,
     changed: () => sendToShelf('mcp:changed', {}),
@@ -39,7 +50,7 @@ function createHost() {
   let queue = Promise.resolve()
   return {
     auth, drafts, bridge,
-    status: (): McpStatus => ({ enabled: auth.enabled, running: bridge.running, connections: auth.list(), drafts: drafts.list() }),
+    status: (): McpStatus => ({ enabled: auth.enabled, running: bridge.running, connections: auth.list().map(c => ({ ...c, cliCommand: cliCommands.get(c.id) })), drafts: drafts.list() }),
     toggle: (enabled: boolean) => {
       const next = queue.then(async () => {
         if (!enabled) { auth.setEnabled(false); bridge.stop() }
@@ -47,6 +58,22 @@ function createHost() {
       })
       queue = next.catch(() => {})
       return next
+    },
+    connectCli(name: string) {
+      if (!bridge.running) throw new Error('Enable local connections first')
+      const { id, token } = auth.create(name, true)
+      try {
+        const cli = launcher(id)
+        cli.create(token)
+        cliCommands.set(id, cli.command)
+      } catch (error) { auth.revoke(id); throw error }
+    },
+    revoke(id: string) {
+      const cli = auth.list().find(c => c.id === id)?.cli
+      auth.revoke(id)
+      drafts.stop(id)
+      cliCommands.delete(id)
+      if (cli) launcher(id).remove()
     },
     connect: (name: string): McpConnectionConfig => {
       if (!bridge.running) throw new Error('Enable MCP first')
@@ -64,7 +91,8 @@ function current() { return host ??= createHost() }
 export function getMcpStatus() { return current().status() }
 export async function setMcpEnabled(enabled: boolean) { await current().toggle(enabled); return current().status() }
 export function createMcpConnection(name: string) { return current().connect(name) }
-export function revokeMcpConnection(id: string) { current().auth.revoke(id); current().drafts.stop(id); return current().status() }
+export function createCliConnection(name: string) { current().connectCli(name); return current().status() }
+export function revokeMcpConnection(id: string) { current().revoke(id); return current().status() }
 export function discardMcpDraft(id: string) { current().drafts.discard(id); return current().status() }
 export async function initMcp() { const h = current(); if (h.auth.enabled) await h.toggle(true) }
 export function stopMcp() { host?.bridge.stop() }

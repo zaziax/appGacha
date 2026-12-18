@@ -28,16 +28,12 @@ afterEach(() => {
 })
 
 describe('widget shell validation', () => {
-  it('rejects a widget that rebuilds its own unconstrained page', () => {
-    const dir = makeEgg('<!doctype html><html><body><main>clock</main></body></html>', false)
-    const messages = validateEgg(dir).map(issue => issue.message)
-    expect(messages).toContain('widget 必须引用受保护的 widget.css')
-    expect(messages).toContain('widget 必须引用受保护的 widget.js')
-    expect(messages).toContain('widget 的 body 必须使用 widget-body')
-    expect(messages).toContain('widget 缺少 class="widget-shell" data-widget-shell 根节点')
+  it('allows a custom widget without shell assets and emoji content', () => {
+    const dir = makeEgg('<!doctype html><html><body><main>Weather diary 🌙</main></body></html>', false)
+    expect(validateEgg(dir)).toEqual([])
   })
 
-  it('accepts the required shape-neutral shell structure', () => {
+  it('accepts the optional shape-neutral shell structure', () => {
     const dir = makeEgg(`<!doctype html><html><head>
       <link rel="stylesheet" href="widget.css"><link rel="stylesheet" href="style.css">
       </head><body class="widget-body">

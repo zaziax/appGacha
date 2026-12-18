@@ -22,7 +22,7 @@ vi.mock('../src/main/eggWindow', async () => {
       id: 42,
       debugger: new FakeDebugger(),
       isDestroyed: () => this.destroyed,
-      executeJavaScript: vi.fn(async () => ({ textLen: 50, nodeCount: 10 }))
+      executeJavaScript: vi.fn(async (source: string) => source.includes('Emoji_Presentation') ? false : { textLen: 50, nodeCount: 10 })
     })
     async loadURL(url: string) {
       expect(this.webContents.listenerCount('preload-error')).toBe(1)

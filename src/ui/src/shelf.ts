@@ -8,6 +8,7 @@ export interface EggInfo {
   name: string
   version: string
   wish: string
+  backend?: boolean
   permissions: string[]
   folder: string
   hasBackup: boolean
@@ -203,6 +204,7 @@ export interface ShelfBridge {
   openEggDirectory(): Promise<void>
   mcpStatus(): Promise<McpStatus>
   mcpEnabled(enabled: boolean): Promise<McpStatus>
+  cliConnect(name: string): Promise<McpStatus>
   mcpConnect(name: string): Promise<McpConnectionConfig>
   mcpRevoke(id: string): Promise<McpStatus>
   mcpDiscard(id: string): Promise<McpStatus>

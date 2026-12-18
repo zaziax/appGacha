@@ -39,7 +39,7 @@
 
 ### 前置要求
 
-- **Node.js** ≥ 20
+- **Node.js** ≥ 22.12
 - **npm** ≥ 10
 - **Windows 10/11 x64** 或 **Apple 芯片 macOS**
 
@@ -93,10 +93,10 @@ npm run dist:mac       # 本地签名 + 公证的 DMG/ZIP（Apple 芯片 macOS�
 
 ```powershell
 # Electron 二进制 — 手动下载后跳过 install.js 的下载步骤：
-# https://npmmirror.com/mirrors/electron/37.2.0/electron-v37.2.0-win32-x64.zip
+# https://npmmirror.com/mirrors/electron/45.6.1/electron-v45.6.1-win32-x64.zip
 
-# better-sqlite3（需要 Electron ABI 136）— 下载对应版本解压覆盖：
-# https://registry.npmmirror.com/-/binary/better-sqlite3/v<版本>/better-sqlite3-v<版本>-electron-v136-win32-x64.tar.gz
+# better-sqlite3（需要 Electron ABI 150）— 下载对应版本解压覆盖：
+# https://registry.npmmirror.com/-/binary/better-sqlite3/v<版本>/better-sqlite3-v<版本>-electron-v150-win32-x64.tar.gz
 ```
 
 ## 系统架构
@@ -295,7 +295,7 @@ appGacha/
 
 | 层 | 技术 |
 |---|---|
-| 桌面框架 | Electron 37 |
+| 桌面框架 | Electron 45.6.1 |
 | 收藏柜 UI | React 19 + TypeScript 5.5 + Vite 8 + Tailwind CSS 4 |
 | 3D 渲染 | Three.js + @react-three/fiber + @react-three/drei |
 | 动画 | Motion (Framer Motion) |

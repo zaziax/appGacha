@@ -19,6 +19,7 @@ export function generateEggDoc(dir: string, project: ProjectAnalysis = analyzePr
   const permissions = Array.isArray(manifest.permissions) ? manifest.permissions as string[] : []
   const version = typeof manifest.version === 'string' ? manifest.version : '1.0.0'
   const upgrades = Array.isArray(manifest.upgrades) ? manifest.upgrades as unknown[] : []
+  if (manifest.backend) lines.push('- 后台: backend.cjs（Node.js，需单独授权。预览不执行后台）')
   const windowCfg = manifest.window as Record<string, unknown> | undefined
   lines.push(`- **名称:** ${name}`)
   if (wish) lines.push(`- **愿望:** ${truncate(wish, 120)}`)

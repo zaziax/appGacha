@@ -12,6 +12,7 @@ export function McpPanel() {
   const [config, setConfig] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [copiedCli, setCopiedCli] = useState('')
   const [copied, setCopied] = useState(false)
   const [discardDraft, setDiscardDraft] = useState<{ id: string; name: string } | null>(null)
   useEffect(() => {
@@ -29,7 +30,7 @@ export function McpPanel() {
   const button = 'rounded-xl border-2 border-text/20 px-3 py-2 text-xs font-bold hover:bg-cream disabled:opacity-50'
   return <section className="space-y-5 text-sm text-text">
     <div className="flex items-center gap-3"><Plug className="h-6 w-6" /><div>
-      <h3 className="font-extrabold">{zh ? '外部智能体 · MCP' : 'External agents · MCP'}</h3>
+      <h3 className="font-extrabold">{zh ? '外部智能体 · CLI / MCP' : 'External agents · CLI / MCP'}</h3>
       <p className="text-xs text-muted">{zh ? '实验功能：用你喜欢的智能体制造扭蛋' : 'Experimental: build capsules with your own agent'}</p>
     </div></div>
     <div className="rounded-xl border border-text/15 bg-cream/60 p-4 text-xs leading-relaxed">
@@ -38,9 +39,10 @@ export function McpPanel() {
         : 'Only connection-owned drafts are exposed—not existing apps, user data or API keys. Source, diagnostics and previews may reach your agent provider. Authorized connections can install verified new apps directly, without per-app confirmation.'}
       <p className="mt-2">{zh ? '连接仅限本机。请保持 AppGacha 运行。外部生成不扣平台积分；应用运行时调用 AI 仍使用你的 AppGacha 配置，可能产生费用。'
         : 'Local clients only. Keep AppGacha running. External generation uses no platform credits; live AI inside a capsule still uses your AppGacha configuration and may incur costs.'}</p>
+      <p className="mt-2">{zh ? 'CLI 凭据保存在本机，当前系统账户下的程序可使用。Node 后台在实际运行时单独授权，自动检查不会执行后台。' : 'The CLI saves credentials locally. Programs running under your account can use them. Node backends require separate approval at runtime and stay disabled during checks.'}</p>
     </div>
     <label className="flex items-center justify-between gap-3 font-bold">
-      {zh ? '启用本地 MCP' : 'Enable local MCP'}
+      {zh ? '启用本地 CLI / MCP' : 'Enable local CLI / MCP'}
       <input type="checkbox" checked={status?.enabled ?? false} disabled={busy || !status} onChange={e => {
         const enabled = e.target.checked
         void action(async () => { setStatus(await shelf.mcpEnabled(enabled)); setConfig('') })
@@ -51,9 +53,13 @@ export function McpPanel() {
       <div className="flex gap-2">
         <input aria-label={zh ? '连接名称' : 'Connection name'} maxLength={80} value={name} onChange={e => setName(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-text/25 bg-white px-3 py-2" />
         <button className={button} disabled={busy || !name.trim()} onClick={() => void action(async () => {
+          setStatus(await shelf.cliConnect(name.trim()))
+          setConfig(''); setCopiedCli('')
+        })}>{zh ? '创建 CLI' : 'Create CLI'}</button>
+        <button className={button} disabled={busy || !name.trim()} onClick={() => void action(async () => {
           const result = await shelf.mcpConnect(name.trim())
           setConfig(JSON.stringify(result.config, null, 2)); setCopied(false); setStatus(await shelf.mcpStatus())
-        })}>{zh ? '创建连接' : 'Create connection'}</button>
+        })}>{zh ? '创建 MCP' : 'Create MCP'}</button>
       </div>
       {config && <div className="space-y-2 rounded-xl border border-text/20 p-3">
         <p className="text-xs font-bold">{zh ? '一次性连接配置（含密钥，请勿公开）' : 'One-time configuration (contains a secret; do not share publicly)'}</p>
@@ -65,7 +71,15 @@ export function McpPanel() {
     {!!status?.connections.length && <div className="space-y-2">
       <h4 className="text-xs font-extrabold">{zh ? '已授权连接' : 'Authorized connections'}</h4>
       {status.connections.map(c => <div key={c.id} className="flex items-center justify-between gap-2 rounded-xl border border-text/10 p-3">
-        <span className="break-all text-xs">{c.name}</span>
+        <div className="min-w-0 break-all text-xs">
+          <p className="font-bold">{c.name} · {c.cli ? 'CLI' : 'MCP'}</p>
+          {c.cli && (c.cliCommand ?
+            <code className="mt-1 block select-text text-[11px] text-muted">{c.cliCommand} --help</code> :
+            <span>{zh ? '启动器丢失，请撤销并重新创建。' : 'Launcher missing. Revoke and recreate this connection.'}</span>)}
+        </div>
+        {c.cliCommand && <button className={button} disabled={busy} onClick={() => void action(async () => {
+          await shelf.copyText(c.cliCommand + ' --help'); setCopiedCli(c.id)
+        })}>{copiedCli === c.id ? (zh ? '已复制' : 'Copied') : (zh ? '复制命令' : 'Copy command')}</button>}
         <button className={button} disabled={busy} onClick={() => void action(async () => { setStatus(await shelf.mcpRevoke(c.id)); setConfig('') })}>{zh ? '撤销' : 'Revoke'}</button>
       </div>)}
     </div>}

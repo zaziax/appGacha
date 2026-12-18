@@ -1,0 +1,9 @@
+{
+  "eggId": "a607bdb6-c7df-4ec6-82fd-1d35d4063a51",
+  "name": "Airpost",
+  "version": "1.0.0",
+  "hostApiVersion": "1",
+  "permissions": ["storage"],
+  "window": { "type": "standard", "width": 620, "height": 560 },
+  "backend": { "entry": "backend.cjs" }
+}

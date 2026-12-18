@@ -14,6 +14,7 @@ async function main() {
     await esbuild.build({ entryPoints: [path.join(__dirname, 'mcp-integration-entry.ts')], bundle: true, platform: 'node', packages: 'external', outfile: path.join(root, 'main/runtime.cjs'), logLevel: 'silent' })
     await esbuild.build({ entryPoints: [path.join(__dirname, '../src/preload/index.ts')], bundle: true, platform: 'node', external: ['electron'], outfile: path.join(root, 'preload/index.js'), logLevel: 'silent' })
     await esbuild.build({ entryPoints: [path.join(__dirname, '../src/mcp/stdio.ts')], bundle: true, platform: 'node', outfile: path.join(root, 'connector.cjs'), logLevel: 'silent' })
+    await esbuild.build({ entryPoints: [path.join(__dirname, '../src/agent/cli.ts')], bundle: true, platform: 'node', packages: 'external', outfile: path.join(root, 'cli.cjs') })
     const env = { ...process.env, APPGACHA_MCP_TEST_ROOT: root, APPGACHA_MCP_TEST_SHELF: shelf, APPGACHA_MCP_TEST_TEMPLATE: path.resolve(__dirname, '../template'), NODE_PATH: path.resolve(__dirname, '../node_modules') }
     delete env.ELECTRON_RUN_AS_NODE
     process.exitCode = await new Promise((resolve, reject) => {

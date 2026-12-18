@@ -1,9 +1,9 @@
-import { app, dialog, shell, clipboard, nativeImage } from 'electron'
+import { app, dialog, shell, clipboard, ClipboardItem } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { allEggs, getEgg, loadManifest, removeEgg } from '../eggs'
 import { openEgg, closeEggWindow } from '../eggWindow'
-import { openEggSmart, spacePurgeEgg } from '../space'
+import { openEggSmart, spacePurgeEgg, closeForReplacement } from '../space'
 import { sendToShelf } from '../shelfWindow'
 import { cancelAllForEgg, initSchedules } from '../schedule'
 import { setEggCategory } from '../settings'
@@ -42,6 +42,7 @@ function listEggs() {
       name: e.manifest.name,
       version: e.manifest.version,
       wish: e.manifest.wish ?? '',
+      backend: !!e.manifest.backend,
       permissions: e.manifest.permissions,
       folder: path.basename(e.dir),
       hasBackup: hasBackup(e.eggId),
@@ -133,7 +134,7 @@ export function registerEggChannels(): void {
   handle('shelf:rollback', async (eggId) => {
     const egg = getEgg(eggId as string)
     if (!egg) throw new Error('egg not found')
-    closeEggWindow(egg.eggId)
+    await closeForReplacement(egg.eggId)
     cancelAllForEgg(egg.eggId)
     const name = restoreLatestBackup(egg.eggId, egg.dir)
     egg.manifest = loadManifest(egg.dir)
@@ -155,8 +156,8 @@ export function registerEggChannels(): void {
     return importShareCode(code as string)
   })
 
-  handle('shelf:copyText', (text) => {
-    clipboard.writeText(String(text ?? ''))
+  handle('shelf:copyText', async (text) => {
+    await clipboard.writeText(String(text ?? ''))
     return { ok: true }
   })
 
@@ -172,8 +173,9 @@ export function registerEggChannels(): void {
       filters: [{ name: 'PNG 图片', extensions: ['png'] }]
     })
     if (res.canceled || !res.filePath) return { saved: false }
-    fs.writeFileSync(res.filePath, dataUrlToBuffer(dataUrl))
-    clipboard.writeImage(nativeImage.createFromDataURL(dataUrl))
+    const png = dataUrlToBuffer(dataUrl)
+    fs.writeFileSync(res.filePath, png)
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
     shell.showItemInFolder(res.filePath)
     return { saved: true, dest: res.filePath }
   })

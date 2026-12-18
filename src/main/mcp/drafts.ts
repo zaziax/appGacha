@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { WorkspaceTools, resolveWorkspacePath } from '../fcWorkspaceTools'
+import { WorkspaceTools, resolveWorkspacePath, searchIcons } from '../fcWorkspaceTools'
 import { analyzeProject, formatProjectIndex } from '../projectIndex'
 import { verificationIdentity } from '../generationEvidence'
 import { retainRegressionScenarios } from '../scenarioPolicy'
@@ -101,14 +101,19 @@ export class McpDrafts {
     return { draft_id: d.id, revision: 0, next: 'Read overview/api guides, then list/read/write source; check_draft before request_install.' }
   }
   files(owner: string, id: unknown) { const d = this.get(owner, id); return formatProjectIndex(analyzeProject(this.source(d))) }
+  icons(keywords: unknown) { return searchIcons(this.template, keywords) }
+  search(owner: string, id: unknown, query: string) {
+    const dir = this.source(this.get(owner, id))
+    return new WorkspaceTools(dir).search(analyzeProject(dir).files, query)
+  }
   read(owner: string, id: unknown, file: string, start?: number, end?: number) {
-    return new WorkspaceTools(this.source(this.get(owner, id))).read(file, start, end)
+    return new WorkspaceTools(this.source(this.get(owner, id))).readWithHash(file, start, end)
   }
   write(owner: string, id: unknown, file: string, content: string, expected: string, oldText?: string) {
     const d = this.get(owner, id, true), dir = this.source(d)
     const target = resolveWorkspacePath(dir, file, true)
     const relativeTarget = path.relative(fs.realpathSync(dir), target).replace(/\\/g, '/').toLowerCase()
-    if (!/\.(?:html|css|js|mjs|json|svg)$/i.test(file)) throw new Error('Only HTML/CSS/JS/JSON/SVG source may be written')
+    if (file !== 'backend.cjs' && !/\.(?:html|css|js|mjs|json|svg)$/i.test(file)) throw new Error('Only HTML/CSS/JS/JSON/SVG source may be written')
     if (['build-report.json', 'icons-manifest.json'].includes(relativeTarget)) throw new Error('Protected host file')
     const exists = fs.existsSync(target)
     if (expected === 'new' ? exists : !/^[a-f0-9]{64}$/.test(expected) || !exists || createHash('sha256').update(fs.readFileSync(target)).digest('hex') !== expected) throw new Error('Stale file revision: read again (use expected_hash="new" only for a new file)')
@@ -120,9 +125,9 @@ export class McpDrafts {
     if (relativeTarget === 'manifest.json') {
       const proposed = JSON.parse(content), prior = JSON.parse(fs.readFileSync(target, 'utf8'))
       if (!proposed || Array.isArray(proposed) || typeof proposed !== 'object') throw new Error('Invalid manifest')
-      for (const key of Object.keys(proposed)) if (!['name', 'permissions', 'window'].includes(key) && JSON.stringify(proposed[key]) !== JSON.stringify(prior[key])) throw new Error('Only manifest name/permissions/window are editable')
+      for (const key of Object.keys(proposed)) if (!['name', 'permissions', 'window', 'backend'].includes(key) && JSON.stringify(proposed[key]) !== JSON.stringify(prior[key])) throw new Error('Only manifest name/permissions/window/backend are editable')
       if (typeof proposed.name !== 'string' || !proposed.name.trim() || proposed.name.length > 80 || /[\r\n\x00-\x1f]/.test(proposed.name)) throw new Error('Invalid manifest name')
-      content = JSON.stringify({ ...prior, name: proposed.name, permissions: proposed.permissions, window: proposed.window }, null, 2)
+      content = JSON.stringify({ ...prior, name: proposed.name, permissions: proposed.permissions, window: proposed.window, backend: proposed.backend }, null, 2)
     }
     // Bound authored content independently of the trusted template/vendor payload.
     const files = analyzeProject(dir).files.filter(f => !f.startsWith('vendor/') && !['base.css', 'icons.svg', 'widget.css', 'widget.js', 'icons-manifest.json'].includes(f))
@@ -136,7 +141,7 @@ export class McpDrafts {
     d.revision++
     this.verified.delete(d.id); this.previews.delete(d.id)
     this.save(d)
-    return { revision: d.revision, result }
+    return { revision: d.revision, result, sha256: createHash('sha256').update(content).digest('hex') }
   }
   private start(owner: string, d: Draft, kind: Job['kind'], run: (job: Job) => Promise<unknown>) {
     if (this.deps.busy() || [...this.jobs.values()].some(j => j.state === 'running')) throw new Error('Another build/check is active; retry after it completes')

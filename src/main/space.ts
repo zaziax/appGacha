@@ -1,7 +1,7 @@
 import { BrowserWindow, WebContentsView } from 'electron'
 import path from 'node:path'
 import { EggContext, getEgg } from './eggs'
-import { prepareEggSession, openEgg } from './eggWindow'
+import { prepareEggSession, openEgg, closeEggWindowAndWait } from './eggWindow'
 import * as registry from './registry'
 import { getSpaceConfig, setSpaceConfig, SpaceConfig } from './settings'
 import { onEggClosed } from './net/coordinator'
@@ -96,9 +96,10 @@ function createView(egg: EggContext): WebContentsView {
   view.setBorderRadius(12)
   const wc = view.webContents
   // R2: 登记 webContents → 蛋，权限检查只认这张表
-  registry.register(wc.id, egg)
+  const wcId = wc.id
+  registry.register(wcId, egg)
   wc.on('destroyed', () => {
-    registry.unregister(wc.id)
+    registry.unregister(wcId)
     // 与独立窗口关闭同语义：清理联机房间
     onEggClosed(egg.eggId)
     // 不在 destroy 时同步——切 tab 等场景下太频繁。
@@ -119,7 +120,16 @@ function destroyView(eggId: string): void {
     if (cv.children.includes(v)) cv.removeChildView(v)
   }
   if (attachedView === v) attachedView = null
-  ;(v.webContents as { destroy?: () => void }).destroy?.()
+  if (!v.webContents.isDestroyed()) v.webContents.close({ waitForBeforeUnload: false })
+}
+
+/** Keep Space membership, but never carry a renderer or its Node grant across versions. */
+export async function closeForReplacement(eggId: string): Promise<void> {
+  const inSpace = views.has(eggId)
+  destroyView(eggId)
+  await closeEggWindowAndWait(eggId)
+  if (inSpace) await new Promise(resolve => setTimeout(resolve, 400))
+  if (registry.isEggActive(eggId)) throw new Error('Close all app views before replacing this version')
 }
 
 /** 摆放当前激活 view；任何状态变化（bounds/可见性/激活项）都走这里 */

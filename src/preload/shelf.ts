@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('shelf', {
   openEggDirectory: () => invoke('shelf:openEggDirectory'),
   mcpStatus: () => invoke('shelf:mcpStatus'),
   mcpEnabled: (enabled: boolean) => invoke('shelf:mcpEnabled', enabled),
+  cliConnect: (name: string) => invoke('shelf:cliConnect', name),
   mcpConnect: (name: string) => invoke('shelf:mcpConnect', name),
   mcpRevoke: (id: string) => invoke('shelf:mcpRevoke', id),
   mcpDiscard: (id: string) => invoke('shelf:mcpDiscard', id),

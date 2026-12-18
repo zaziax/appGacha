@@ -246,7 +246,7 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
           return `${hslToHex(hh, 55, 52)}（色相 ${hh}°）`
         })
         const schemeLabel = t(`wish.schemes.${scheme}`)
-        wish += `\n【主色调】强调色 ${hex}（色相 ${hue}°）— 用于按钮/链接/焦点，占比 ≤25%`
+        wish += `\n【主色调】强调色 ${hex}（色相 ${hue}°）— 可用于按钮、链接或焦点，确保文字清晰`
         if (derived.length > 0) {
           wish += `\n  配色=${schemeLabel}：辅色 ${derived.join('、')} — ${sc.roles}`
         } else {

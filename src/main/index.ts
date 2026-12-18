@@ -1,3 +1,4 @@
+import { closeAllBackends } from './backend'
 import 'dotenv/config'
 import { app, protocol, BrowserWindow, Menu } from 'electron'
 import fs from 'node:fs'
@@ -304,6 +305,7 @@ app.on('activate', () => {
 })
 
 app.on('before-quit', async (event) => {
+  closeAllBackends()
   stopWishboard()
   stopMcp()
   stopTelemetry()

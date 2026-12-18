@@ -71,6 +71,7 @@ export interface EggManifest {
   version: string
   hostApiVersion: string
   permissions: Permission[]
+  backend?: import('./backend').BackendSpec
   window?: EggWindowSpec
   wish?: string
   createdBy?: { model: string; pipelineVersion: string }

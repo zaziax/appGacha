@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Electron-37-47848F?logo=electron&amp;logoColor=white" alt="Electron 37" />
+  <img src="https://img.shields.io/badge/Electron-45-47848F?logo=electron&amp;logoColor=white" alt="Electron 45" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&amp;logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript 5" />
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&amp;logoColor=white" alt="Vite 8" />
@@ -35,7 +35,7 @@
 <p align="center">
   <a href="https://appgacha.com/#download"><strong>下载 AppGacha</strong></a> ·
   <a href="https://github.com/zaziax/appGacha/releases">版本发布</a> ·
-  <a href="docs/mcp.md">连接 MCP</a> ·
+  <a href="docs/mcp.md">连接 CLI / MCP</a> ·
   <a href="https://github.com/zaziax/appGacha/issues">反馈问题</a>
 </p>
 
@@ -56,7 +56,7 @@ AppGacha 把自然语言需求变成一颗**扭蛋**：由 HTML/CSS/JavaScript �
 - **真正用在桌面上。** 从快捷方式打开应用，或使用无边框、可置顶的桌面组件。
 - **把常用工具放在一起。** 在收藏柜管理扭蛋，在 GachaSpace 工作空间切换使用。
 - **保留控制权。** 查看生成的代码、导出扭蛋，也可以使用自己的 OpenAI 兼容 API Key。
-- **让其它智能体来构建。** 通过本地 MCP 连接，把创建扭蛋融入你已有的智能体工作流。
+- **让其他智能体来构建。** 使用本地 MCP 或开发版的命令行入口，将创建扭蛋融入已有的智能体工作流。
 
 ![扭蛋示例：记账、笔记、游戏和运动计划](assets/readme/05-any-kind-of-app.png)
 
@@ -125,15 +125,15 @@ AppGacha 把自然语言需求变成一颗**扭蛋**：由 HTML/CSS/JavaScript �
 
 ## 使用自己的智能体创建扭蛋
 
-**实验功能，0.1.2 起可用。** AppGacha 可以作为本地 MCP 服务：外部智能体负责编写应用，AppGacha 提供模板、API 规范、检查、预览，以及添加到收藏柜的能力。
+**开发版**提供本地 CLI 和兼容的 stdio MCP。外部智能体编写应用，AppGacha 负责草稿隔离、验收、预览和入柜。已发布的 0.1.3 支持 MCP。
 
-1. 打开 **设置 → 外部智能体**，启用本地 MCP。
-2. 创建连接，将配置复制到支持启动本地 **stdio MCP** 服务的客户端。
+1. 打开 **设置 → 外部智能体**，启用本地连接。
+2. 创建 CLI 连接，复制命令给本机智能体，或创建 MCP 连接，将配置复制到支持本地 **stdio MCP** 的客户端。
 3. 保持 AppGacha 运行，让智能体创建、检查并安装新的扭蛋。
 
 这条路径不消耗 AppGacha 内置生成积分。外部模型服务可能计费；成品扭蛋内部使用的 AI 功能仍遵循 AppGacha 中的 AI 配置。
 
-MCP 默认关闭。连接密钥需要保密；此服务不开放已有扭蛋的私有数据或 API 密钥。
+连接默认关闭，凭据须保密。连接工具只能访问自己创建的草稿。开发版可选的 [Node 后台](docs/desktop-runtime.md)需要额外授权，获准后可按本机账户权限访问文件、联网和运行其他程序。
 
 [查看连接方法、限制和安全边界 →](docs/mcp.md)
 
@@ -157,13 +157,13 @@ cd appGacha
 npm install
 ```
 
-Windows 使用 `npm start`，macOS 使用 `npm run start:mac`。开发需要 Node.js 20+ 和 npm 10+；普通用户直接下载上方的安装包即可。
+Windows 使用 `npm start`，macOS 使用 `npm run start:mac`。开发需要 Node.js 22.12+ 和 npm 10+；普通用户直接下载上方的安装包即可。
 
 | 文档 | 内容 |
 |---|---|
 | [开发指南](docs/development.zh-CN.md) | 构建、测试、打包、架构与源码目录 |
 | [扭蛋格式规范](docs/egg-spec.md) | 清单、权限和桥接 API |
-| [MCP 指南](docs/mcp.md) | 外部智能体创建扭蛋与连接配置 |
+| [CLI / MCP 指南](docs/mcp.md) | 外部智能体创建扭蛋与连接配置 |
 | [生成质量设计](docs/generation-quality.md) | 构建、验证与修复流程 |
 | [运行时](docs/runtime.md) · [安全边界](docs/threat-model.md) | 隔离机制与能力边界 |
 | [发布前手动测试清单](docs/release-manual-checklist.md) | 安装包与跨平台验证 |

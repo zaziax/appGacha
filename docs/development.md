@@ -39,7 +39,7 @@ Build commands below run from the repository root. This guide keeps the technica
 
 ### Prerequisites
 
-- **Node.js** ≥ 20
+- **Node.js** ≥ 22.12
 - **npm** ≥ 10
 - **Windows 10/11 x64** or **macOS on Apple silicon**
 
@@ -95,10 +95,10 @@ If npm installs fail on native binaries in mainland China:
 
 ```powershell
 # Electron binary — download manually and skip download in install.js:
-# https://npmmirror.com/mirrors/electron/37.2.0/electron-v37.2.0-win32-x64.zip
+# https://npmmirror.com/mirrors/electron/45.6.1/electron-v45.6.1-win32-x64.zip
 
-# better-sqlite3 (needs Electron ABI 136) — download and extract:
-# https://registry.npmmirror.com/-/binary/better-sqlite3/v<ver>/better-sqlite3-v<ver>-electron-v136-win32-x64.tar.gz
+# better-sqlite3 (needs Electron ABI 150) — download and extract:
+# https://registry.npmmirror.com/-/binary/better-sqlite3/v<ver>/better-sqlite3-v<ver>-electron-v150-win32-x64.tar.gz
 ```
 
 ## Architecture
@@ -297,7 +297,7 @@ appGacha/
 
 | Layer | Technology |
 |---|---|
-| Desktop Shell | Electron 37 |
+| Desktop Shell | Electron 45.6.1 |
 | Shelf UI | React 19 + TypeScript 5.5 + Vite 8 + Tailwind CSS 4 |
 | 3D Rendering | Three.js + @react-three/fiber + @react-three/drei |
 | Animation | Motion (Framer Motion) |

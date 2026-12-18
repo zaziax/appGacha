@@ -1,2 +1,7 @@
+export { attachSpaceHost, spaceAdd, spaceSetVisible, spaceSetBounds, closeForReplacement, isEggInSpace } from '../src/main/space'
+export { packGacha, unpackGacha } from '../src/main/gachaPkg'
+export { validateEgg } from '../src/main/validate'
+export { registerEgg } from '../src/main/eggs'
+export { createEggWindow } from '../src/main/eggWindow'
 export { testEgg } from '../src/main/test'
 export { registerCapabilities } from '../src/main/capabilities/index'

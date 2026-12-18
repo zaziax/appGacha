@@ -1,3 +1,4 @@
+import { BACKEND_ENTRY, BACKEND_MAX_BYTES, isBackendSpec } from '../shared/backend'
 import fs from 'node:fs'
 import path from 'node:path'
 import { KNOWN_PERMISSIONS } from '../shared/types'
@@ -11,15 +12,11 @@ export interface ValidationIssue {
 const MAX_FILE_BYTES = 500 * 1024
 const MAX_TOTAL_BYTES = 5 * 1024 * 1024   // vendor 库可能较大
 const FORBIDDEN_JS = [
-  { re: /\brequire\s*\(/, msg: '禁止使用 require()——蛋没有 Node 环境' },
-  { re: /\bprocess\s*\./, msg: '禁止访问 process——蛋没有 Node 环境' },
+  { re: /\brequire\s*\(/, msg: '禁止使用 require()——前端没有 Node 环境' },
+  { re: /\bprocess\s*\./, msg: '禁止访问 process——前端没有 Node 环境' },
   { re: /['"`]node:/, msg: '禁止引用 node: 模块' },
   { re: /\blocalStorage\b/, msg: '禁止使用 localStorage（迁移会丢数据），用 egg.storage' }
 ]
-const EXTERNAL_URL = /https?:\/\//i
-// emoji 检测（覆盖常见 emoji Unicode 区段）
-const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{1F900}-\u{1F9FF}\u{200D}\u{2B50}\u{2705}\u{274C}\u{2757}\u{2764}\u{2194}-\u{21AA}\u{231A}-\u{23F3}]/u
-
 export function validateEgg(dir: string, project: ProjectAnalysis = analyzeProject(dir)): ValidationIssue[] {
   const issues: ValidationIssue[] = [...project.issues]
   const files = new Set(project.files)
@@ -50,6 +47,12 @@ export function validateEgg(dir: string, project: ProjectAnalysis = analyzeProje
       for (const p of manifest.permissions as unknown[]) {
         if (!KNOWN_PERMISSIONS.includes(p as never)) add('manifest.json', `未知权限 "${p}"`)
       }
+    }
+    if (manifest.backend !== undefined && !isBackendSpec(manifest.backend)) {
+      add('manifest.json', 'backend 必须是 {"entry":"backend.cjs"}')
+    }
+    if (files.has(BACKEND_ENTRY) !== isBackendSpec(manifest.backend)) {
+      add('manifest.json', 'backend 声明和 backend.cjs 入口必须同时存在')
     }
     // window 字段（可选）：类型/尺寸/布尔校验，尺寸越界由运行时钳制不报错
     if (manifest.window !== undefined) {
@@ -86,36 +89,6 @@ export function validateEgg(dir: string, project: ProjectAnalysis = analyzeProje
 
   if (!files.has('index.html')) add('index.html', '入口文件缺失')
 
-  // widget 专项结构：必须使用形状无关的系统骨架，避免每颗蛋从零实现边界与换页。
-  if (isWidget) {
-    const indexPath = path.join(dir, 'index.html')
-    let html = ''
-    try { if (files.has('index.html')) html = fs.readFileSync(indexPath, 'utf-8') } catch { /* 入口缺失已在上方报告 */ }
-    const hasClassAndAttr = (className: string, attrName: string) => {
-      const classFirst = new RegExp(`<[^>]*class=["'][^"']*\\b${className}\\b[^"']*["'][^>]*${attrName}(?:\\s|=|>)`, 'i')
-      const attrFirst = new RegExp(`<[^>]*${attrName}(?:\\s|=|>)[^>]*class=["'][^"']*\\b${className}\\b[^"']*["']`, 'i')
-      return classFirst.test(html) || attrFirst.test(html)
-    }
-    if (!files.has('widget.css') || !/href=["'](?:\.\/)?widget\.css(?:[?#][^"']*)?["']/i.test(html)) {
-      add('index.html', 'widget 必须引用受保护的 widget.css')
-    }
-    if (!files.has('widget.js') || !/<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["'](?:\.\/)?widget\.js(?:[?#][^"']*)?["']|<script\b[^>]*\bsrc=["'](?:\.\/)?widget\.js(?:[?#][^"']*)?["'][^>]*\btype=["']module["']/i.test(html)) {
-      add('index.html', 'widget 必须引用受保护的 widget.js')
-    }
-    if (!/<body\b[^>]*class=["'][^"']*\bwidget-body\b[^"']*["']/i.test(html)) {
-      add('index.html', 'widget 的 body 必须使用 widget-body')
-    }
-    if (!hasClassAndAttr('widget-shell', 'data-widget-shell')) {
-      add('index.html', 'widget 缺少 class="widget-shell" data-widget-shell 根节点')
-    }
-    if (!hasClassAndAttr('widget-surface', 'data-widget-surface')) {
-      add('index.html', 'widget 缺少 class="widget-surface" data-widget-surface 可见实体')
-    }
-    if (!hasClassAndAttr('widget-page', 'data-widget-page=["\'][^"\']+["\']')) {
-      add('index.html', 'widget 至少需要一个具名的 class="widget-page" data-widget-page')
-    }
-  }
-
   // Reuse the safe index: never follow symlinks or inspect data/checkpoints.
   let total = 0
   const scan = () => {
@@ -124,20 +97,18 @@ export function validateEgg(dir: string, project: ProjectAnalysis = analyzeProje
       const abs = path.join(dir, relPath)
       const size = fs.statSync(abs).size
       total += size
+      if (relPath === BACKEND_ENTRY) {
+        if (size > BACKEND_MAX_BYTES) add(relPath, 'Node 后台不能超过 2 MiB')
+        continue
+      }
       if (size > MAX_FILE_BYTES) add(relPath, `单文件超过 ${MAX_FILE_BYTES / 1024}KB`)
 
       const ext = path.extname(relPath).toLowerCase()
       if (!['.js', '.mjs', '.cjs', '.html', '.css', '.json', '.md', '.svg', '.txt'].includes(ext)) continue
       const content = fs.readFileSync(abs, 'utf-8')
 
-      // HTML/CSS resources are checked as references by analyzeProject. Scanning
-      // their entire text rejects valid SVG data URIs containing the XML namespace.
-      if (['.js', '.mjs', '.cjs'].includes(ext) && EXTERNAL_URL.test(content)) {
-        add(relPath, '出现外部 http(s) 引用——蛋默认断网，外部资源会加载失败')
-      }
-      if (['.js', '.html', '.css'].includes(ext) && EMOJI_RE.test(content)) {
-        add(relPath, '包含 emoji 字符——禁止使用 emoji，请用 icons.svg 图标代替')
-      }
+      // URL strings can be user content or backend arguments. Actual frontend
+      // resource edges are checked by the index, CSP and the renderer session.
       if (['.js', '.mjs', '.cjs'].includes(ext)) {
         for (const rule of FORBIDDEN_JS) {
           if (rule.re.test(content)) add(relPath, rule.msg)

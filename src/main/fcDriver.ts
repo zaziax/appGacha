@@ -6,7 +6,7 @@ import { testEgg } from './test'
 import { resolveAiEndpoint } from './aiChannel'
 import { logLine } from './log'
 import { analyzeProject, formatProjectIndex } from './projectIndex'
-import { WorkspaceTools, resolveWorkspacePath } from './fcWorkspaceTools'
+import { WorkspaceTools, resolveWorkspacePath, searchIcons } from './fcWorkspaceTools'
 import { retainRegressionScenarios } from './scenarioPolicy'
 import { generationRules } from './generationRules'
 import { compactMessages, checkpointMessages } from './fcContext'
@@ -16,7 +16,7 @@ import { closingGuidance, evidenceHash, scenarioEvidence, sourceLines, toolFailu
 
 export type ActivityType = 'think' | 'tool' | 'write' | 'check' | 'retry' | 'error'
 export type IpcText = { key: string; params?: Record<string, string | number> } | string
-export interface BuildVerification { level: 'startup' | 'scenarios'; scenariosPassed: number }
+export interface BuildVerification { backend?: 'not-run'; level: 'startup' | 'scenarios'; scenariosPassed: number }
 export interface DriverCheckpointState {
   messages: unknown[]; turns: number; rounds: number; totalTokens: number; scenarios?: RuntimeScenario[]
   truncationRecoveries?: number
@@ -174,30 +174,30 @@ function buildUpgradeSystemPrompt(templateDir: string, lang: 'zh' | 'en'): strin
     ? [
         '## 验证规则（修改代码时必须遵守）',
         '',
-        '- **禁止 emoji 字符**：任何场景都不允许。用 icons.svg 图标代替',
-        '- **禁止 require() / process. / node: 导入**：代码运行在沙箱 webview，不是 Node',
-        '- **禁止外部 http(s) 引用**：CDN、外部字体、图片 URL 都会导致验收失败',
+        '- 功能图标使用 SVG 或文字。表情选择器可标记 data-emoji-picker，用户内容标记 data-user-content。',
+        '- 沙箱前端禁止 require、process 和 node: 导入。需要联网或本地系统能力时查阅 backend 指南，只在 manifest.backend 声明的 backend.cjs 内用 Node。用户须单独授权。',
+        '- 前端资源和依赖必须随包提供。后台可使用 fetch。',
         '- **禁止 localStorage**：用 egg.storage 或 egg.db，否则迁移数据时丢失',
         '- **CSP 禁止内联 script**：所有 JS 放外部文件。内联 style 可用',
-        '- **文件大小限制**：单文件 ≤500KB，总代码 ≤5MB',
-        '- **权限**：用了新的 egg.* 能力域必须在 manifest.permissions 中声明，否则运行时被拒绝',
-        '- **JS 模块**：ES Module（import/export），禁止全局变量挂载式伪模块化',
+        '- 前端单文件 ≤500 KiB，backend.cjs ≤2 MiB，总代码 ≤5 MiB。',
+        '- 常规权限按需在 manifest.permissions 中声明。后台只声明 backend 字段。',
+        '- 前端用 ES Module，后台用 CommonJS。',
         '- **数据备份**：修改前蛋已做全量备份（含 data/），放心改',
-        '- **widget 专用骨架**：manifest.window.type 为 widget 时，必须引用受保护的 widget.css / widget.js，并使用 widget-body、data-widget-shell、data-widget-surface、data-widget-page；设置用固定画布内换页或 widget-scroll，禁止越界弹层',
+        '- widget.css 和 widget.js 可选。悬浮窗可自绘，保持边缘透明、内容完整、控件可达。',
       ].join('\n')
     : [
         '## Validation Rules (must follow when modifying code)',
         '',
-        '- **No emoji characters**: not allowed in any context. Use icons.svg instead',
-        '- **No require() / process. / node: imports**: code runs in sandbox webview, not Node',
-        '- **No external http(s) references**: CDN, external fonts, image URLs all fail validation',
+        '- Use SVG or text for action icons. Mark emoji pickers with data-emoji-picker and user content with data-user-content.',
+        '- Keep Node out of the sandboxed frontend. For OS or internet access read the backend guide and declare backend.cjs via manifest.backend. Users must grant full trust separately.',
+        '- Bundle frontend assets locally. Node can use fetch.',
         '- **No localStorage**: use egg.storage or egg.db, or data will be lost on migration',
         '- **No inline <script> (CSP)**: all JS in external files. Inline style is OK',
-        '- **File size limits**: ≤500KB per file, ≤5MB total code',
-        '- **Permissions**: new egg.* capability domains MUST be declared in manifest.permissions',
-        '- **JS modules**: ES Module (import/export), no global-variable pseudo-modules',
+        '- Frontend files up to 500 KiB, backend.cjs up to 2 MiB, authored code up to 5 MiB total.',
+        '- Declare regular bridge permissions in manifest.permissions. Declare Node separately in manifest.backend.',
+        '- ES modules for the frontend and CommonJS for the backend.',
         '- **Data safety**: a full backup (including data/) was made before this upgrade',
-        '- **Widget shell**: when manifest.window.type is widget, reference protected widget.css / widget.js and use widget-body, data-widget-shell, data-widget-surface, data-widget-page; settings stay in-page or in widget-scroll, never in an overflowing popup',
+        '- Widget Shell is optional. Use a custom layout with transparent edges, unclipped content and reachable controls.',
       ].join('\n')
 
   const vendor = zh
@@ -265,6 +265,7 @@ function buildUpgradeSystemPrompt(templateDir: string, lang: 'zh' | 'en'): strin
   const guides = zh
     ? [
         '## 可用能力指南（read_guide）',
+        '- backend — 独立 Node 后台、系统文件或外部 API。使用前读指南。',
         '',
         '- `net-lan` — 局域网联机（多人、对战、房间）。**只有涉及联机时才需要读**',
         '- **其他能力（AI 对话、数据库、存储、通知、定时、文件）直接使用 egg.* API，不需要 read_guide**——类型声明 egg.d.ts 中有完整接口定义',
@@ -272,6 +273,7 @@ function buildUpgradeSystemPrompt(templateDir: string, lang: 'zh' | 'en'): strin
       ].join('\n')
     : [
         '## Available Capability Guides (read_guide)',
+        '- backend — read before adding Node, operating system access or external HTTP APIs.',
         '',
         '- `net-lan` — LAN multiplayer (rooms, PvP, sync). **Only needed for multiplayer features**',
         '- **All other capabilities (AI chat, DB, storage, notifications, scheduling, files) use egg.* APIs directly — no read_guide needed** — full interface definitions are in egg.d.ts',
@@ -462,7 +464,7 @@ export async function runFcDriver(job: DriverJob): Promise<DriverResult> {
         phase: 'runtime', passed: pass, coverage: result.coverage, environment: result.environment,
         diagnostics: result.diagnostics, errors: result.consoleErrors, widgetIssues: result.widgetIssues,
         blank: result.blank, crashed: result.crashed, error: result.error,
-        scenarios: result.scenarios, externalServices: 'AI uses a local mock; live AI, network peers and OS dialogs are NOT verified.', note: scenarios.length
+        scenarios: result.scenarios, externalServices: 'AI uses a local mock; Node is disabled. Live AI, backend logic, network peers and OS dialogs are NOT verified.', note: scenarios.length
           ? 'Only the submitted scenarios were checked; this is not proof of all business behavior.'
           : 'Startup only. Core user workflows have NOT been tested. Submit scenarios or explicitly leave them for user confirmation.'
       })
@@ -544,13 +546,7 @@ export async function runFcDriver(job: DriverJob): Promise<DriverResult> {
         const guide = fs.readFileSync(file, 'utf8')
         return guide.length > 24000 ? guide.slice(0, 24000) + '\n[GUIDE TRUNCATED: choose a narrower topic.]' : guide
       }
-      case 'search_icon': {
-        if (!Array.isArray(args.keywords) || args.keywords.some(k => typeof k !== 'string') || args.keywords.length > 20) throw new Error('Provide at most 20 icon keywords')
-        const manifest = JSON.parse(fs.readFileSync(path.join(job.templateDir, 'icons-manifest.json'), 'utf8')) as Record<string, unknown> | string[]
-        const icons = Array.isArray(manifest) ? manifest : Object.keys(manifest)
-        const keywords = args.keywords as string[]
-        return icons.filter(icon => typeof icon === 'string' && keywords.some(word => icon.toLowerCase().includes(word.toLowerCase()))).slice(0, 30).join(', ') || 'No matching icons. Use standard names from the guide.'
-      }
+      case 'search_icon': return searchIcons(job.templateDir, args.keywords)
       default: throw new Error('Unknown tool: ' + name)
     }
   }

@@ -1,3 +1,5 @@
+import { createReadStream } from 'node:fs'
+import { Readable } from 'node:stream'
 import type { Session, WebContents } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -30,6 +32,8 @@ const MIME: Record<string, string> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
   '.txt': 'text/plain; charset=utf-8'
 }
@@ -51,8 +55,10 @@ export function registerEggProtocol(ses: Session, context: EggContext): void {
       const root = await fs.realpath(egg.dir)
       const realPath = await fs.realpath(abs)
       if (!isInside(root, realPath)) return new Response('forbidden', { status: 403 })
-      const body = await fs.readFile(realPath)
+      if (path.extname(realPath).toLowerCase() === '.cjs' && egg.manifest.backend) return new Response('forbidden', { status: 403 })
       const mime = MIME[path.extname(abs).toLowerCase()] ?? 'application/octet-stream'
+      if (mime.startsWith('audio/')) return await audioResponse(realPath, mime, request)
+      const body = await fs.readFile(realPath)
       return new Response(new Uint8Array(body), {
         status: 200,
         headers: {
@@ -93,4 +99,33 @@ export function lockdownSession(ses: Session, eggId: string): void {
     callback({ cancel: !ok })
   })
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+}
+
+/** Local audio can be larger than the application. Stream only the bytes requested by Chromium. */
+async function audioResponse(file: string, mime: string, request: Request): Promise<Response> {
+  const { size } = await fs.stat(file)
+  const range = request.headers.get('range')
+  const headers = new Headers({
+    'Content-Type': mime, 'Accept-Ranges': 'bytes',
+    'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': CSP,
+  })
+  let start = 0, end = size - 1
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(range)
+    if (match?.[1]) {
+      start = Number(match[1])
+      if (match[2]) end = Math.min(Number(match[2]), end)
+    } else if (match?.[2]) start = Math.max(0, size - Number(match[2]))
+    else start = size
+    if (start > end) {
+      headers.set('Content-Range', 'bytes */' + size)
+      return new Response(null, { status: 416, headers })
+    }
+    headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size)
+  }
+  headers.set('Content-Length', String(end - start + 1))
+  const body = size && request.method !== 'HEAD'
+    ? Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream<Uint8Array>
+    : null
+  return new Response(body, { headers, status: range ? 206 : 200 })
 }

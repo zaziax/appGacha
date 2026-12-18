@@ -146,6 +146,9 @@ interface EggNet {
 
 interface EggBridge {
   hostApiVersion: '1'
+  /** Requires manifest.backend = {entry: "backend.cjs"} and explicit user consent.
+   * Checks never run Node. Supply a JSON preview response or handle rejection. */
+  backend: { call<T = unknown>(method: string, params?: unknown, preview?: T): Promise<T> }
   storage: EggStorage
   db: EggDb
   ai: EggAi

@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Airpost</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header><img src="icon.svg" alt=""><h1></h1><span id="total"></span></header>
+  <form>
+    <input type="url" required maxlength="2048" id="rss" aria-label="RSS">
+    <button id="subscribe" type="submit"></button>
+  </form>
+  <p role="status" id="notice"></p>
+  <main>
+    <section id="empty" hidden>
+      <svg viewBox="0 0 320 116" width="280" aria-hidden="true">
+        <path stroke="#D7D6C7" stroke-dasharray="2 4" d="M0 58H320"/>
+        <g stroke="#739688" stroke-width="4" stroke-linecap="round">
+          <path d="M34 55v6m9-14v22m9-19v16m9-23v30m9-21v12m9-28v44m9-41v38m9-22v6m9-12v18m9-27v36"/>
+          <path d="M205 44v28m9-20v12m9-24v36m9-34v32m9-25v18m9-30v42m9-27v12m9-16v20m9-15v10m9-9v8"/>
+        </g>
+        <circle fill="#f6d181" cx="160" cy="58" r="38"/>
+        <g fill="none" stroke="#1c433a" stroke-width="3" stroke-linejoin="round">
+          <rect x="138" y="43" width="44" height="30" rx="5"/>
+          <path d="m140 46 20 15 20-15"/>
+        </g>
+      </svg>
+      <strong></strong>
+      <p></p>
+    </section>
+    <ol></ol>
+  </main>
+  <footer hidden><b id="playing"></b><audio controls preload="metadata"></audio></footer>
+</body>
+</html>

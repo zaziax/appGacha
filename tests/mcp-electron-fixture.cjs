@@ -67,12 +67,56 @@ app.whenReady().then(async () => {
   }
   try {
     await client.connect(transport)
+    const { cliLauncher } = require(path.join(root, 'main/runtime.cjs'))
+    const grant = auth.create('Local CLI', true)
+    const launcher = cliLauncher(root, grant.id, process.execPath, path.join(root, 'cli.cjs'))
+    launcher.create(grant.token)
+    assert.ok(!fs.readFileSync(launcher.file, 'utf8').includes(grant.token))
+    const cli = async (args, input) => {
+      const child = require('node:child_process').spawn(launcher.file, args, { shell: process.platform === 'win32', windowsHide: true })
+      let stdout = '', stderr = ''
+      child.stdout.on('data', d => { stdout += d })
+      child.stderr.on('data', d => { stderr += d })
+      child.stdin.end(input)
+      const [code] = await require('node:events').once(child, 'exit')
+      assert.equal(code, 0, stderr || stdout)
+      return JSON.parse(stdout)
+    }
+    assert.match((await cli(['guide', '--topic', 'guides/backend'])).text, /backend.cjs/)
+    const created = await cli(['create', '--name', 'Portable', '--wish', 'Counter'])
+    const target = ['--draft-id', created.draft_id]
+    const read = await cli(['read', ...target, '--path', 'manifest.json'])
+    assert.match(read.sha256, /^[a-f0-9]{64}$/)
+    await cli(['write', ...target, '--path', 'manifest.json', '--expected-hash', read.sha256, '--content', '-'],
+      JSON.stringify({ name: 'Portable', permissions: [], backend: { entry: 'backend.cjs' } }))
+    const bundled = await cli(['bundle', ...target, '--expected-hash', 'new', '--entry', path.join(__dirname, 'fixtures/backend.ts')])
+    assert.ok(bundled.result.sha256)
+    assert.match((await cli(['search', ...target, '--query', 'analyze'])).text, /backend.cjs/)
+    assert.match((await cli(['icons', '--input', '-'], '{"keywords":["piano"]}')).text, /piano/)
+    const page = await cli(['read', ...target, '--path', 'index.html'])
+    await cli(['write', ...target, '--path', 'index.html', '--expected-hash', page.sha256, '--content', '-'],
+      '<!doctype html><html><body><main id="result">Loading</main><script type="module" src="app.js"></script></body></html>')
+    const appFile = await cli(['read', ...target, '--path', 'app.js'])
+    await cli(['write', ...target, '--path', 'app.js', '--expected-hash', appFile.sha256, '--content', '-'],
+      "document.querySelector('main').textContent = await egg.backend.call('analyze',null,'preview')")
+    const job = await cli(['check', ...target, '--scenarios', '-'], JSON.stringify([{ name: 'preview', steps: [
+      { action:'assert', selector:'#result', property:'text', equals:'preview' }
+    ] }]))
+    assert.equal(job.result.environment.backend, 'disabled')
+    assert.equal((await call('list_drafts')).length, 0, 'MCP must not see CLI drafts')
+    const installedNode = await cli(['install', ...target])
+    const portable = getEgg(installedNode.result.egg_id)
+    assert.equal(portable.manifest.backend.entry, 'backend.cjs')
+    assert.equal(fs.existsSync(path.join(portable.dir, 'data/backend')), false)
+    auth.revoke(grant.id)
+    await assert.rejects(cli(['list']), /revoked/)
+    launcher.remove()
+    assert.ok(!fs.existsSync(launcher.file))
+    console.log('PASS CLI: launcher, draft, bundle, search, check, install and revoke')
     const { draft_id } = await call('create_draft', { name: 'MCP Counter', wish: 'Create a persistent counter' })
     const source = path.join(root, 'drafts', draft_id, 'source')
     async function write(file, content) {
-      // Real protocol read is exercised; the fixture reads its own source for precise hashing.
-      await call('read_file', { draft_id, path: file })
-      const expected_hash = createHash('sha256').update(fs.readFileSync(path.join(source, file))).digest('hex')
+      const { sha256: expected_hash } = await call('read_file', { draft_id, path: file })
       return call('write_file', { draft_id, path: file, content, expected_hash })
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(source, 'manifest.json'), 'utf8'))

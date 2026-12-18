@@ -1,3 +1,4 @@
+import { callBackend } from '../backend'
 import { BrowserWindow, dialog, ipcMain, IpcMainInvokeEvent } from 'electron'
 import fs from 'node:fs'
 import { Permission } from '../../shared/types'
@@ -50,6 +51,10 @@ function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
 const MAX_DIALOG_BYTES = 10 * 1024 * 1024
 
 export function registerCapabilities(): void {
+  handle('egg:backend:call', null, (ctx, [method, params, preview], event) => {
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error('Only the main frame may call the backend')
+    return callBackend(ctx, senderWindow(event), method, params, preview)
+  })
   handle('egg:storage:get', 'storage', (ctx, [key]) => storage.get(ctx, key as string))
   handle('egg:storage:set', 'storage', (ctx, [key, value]) => storage.set(ctx, key as string, value))
   handle('egg:storage:setMany', 'storage', (ctx, [entries]) => storage.setMany(ctx, entries as Record<string, unknown>))

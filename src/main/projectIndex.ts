@@ -1,3 +1,4 @@
+import { isBuiltin } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parse } from 'acorn'
@@ -51,6 +52,19 @@ const literal = (value: unknown): string | undefined => {
     return String((node(children(n.quasis)[0])?.value as { cooked?: string })?.cooked ?? '')
   }
   return undefined
+}
+
+function *walkSyntax(program: Ast): Generator<Ast> {
+  const pending = [program]
+  while (pending.length) {
+    const n = pending.pop()!
+    yield n
+    for (const value of Object.values(n)) {
+      if (Array.isArray(value)) {
+        for (const child of value) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child)
+      } else if (value && typeof value === 'object' && typeof (value as Ast).type === 'string') pending.push(value as Ast)
+    }
+  }
 }
 
 /** Read-only analysis: parses code as data. It never imports or executes egg JavaScript. */
@@ -148,6 +162,10 @@ export function analyzeProject(dir: string): ProjectAnalysis {
     if (target === '..' || target.startsWith('../') || path.posix.isAbsolute(target)) {
       issue(from, `引用越出项目目录: "${source}"`); return ref
     }
+    if (target.toLowerCase() === 'backend.cjs') {
+      issue(from, 'Node 后台只能通过 egg.backend.call 调用')
+      return ref
+    }
     if (!files.has(target)) {
       const actual = folded.get(target.toLowerCase())
       issue(from, actual
@@ -210,18 +228,11 @@ export function analyzeProject(dir: string): ProjectAnalysis {
       }
     }
     // Walk dynamic imports without evaluating expressions or executing code.
-    const pending = [program]
-    while (pending.length) {
-      const n = pending.pop()!
+    for (const n of walkSyntax(program)) {
       if (n.type === 'ImportExpression') {
         const source = literal(n.source)
         if (source === undefined) warn(file, `第 ${n.loc?.start.line ?? '?'} 行动态 import 路径由运行时计算，静态依赖未验证`)
         else reference(file, source, 'dynamic-import', n.loc?.start.line)
-      }
-      for (const value of Object.values(n)) {
-        if (Array.isArray(value)) {
-          for (const child of value) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child)
-        } else if (value && typeof value === 'object' && typeof (value as Ast).type === 'string') pending.push(value as Ast)
       }
     }
   }
@@ -303,7 +314,27 @@ export function analyzeProject(dir: string): ProjectAnalysis {
   }
   for (const file of result.files) {
     if (file.startsWith('vendor/')) continue
-    if (JS_FILE.test(file)) parseModule(file)
+    if (file === 'backend.cjs') {
+      const source = read(file)
+      if (source !== undefined) {
+        try {
+          const program = parse(source, { ecmaVersion: 'latest', sourceType: 'script' }) as unknown as Ast
+          for (const n of walkSyntax(program)) {
+            if (n.type === 'ImportExpression') {
+              issue(file, 'Bundle dynamic imports before delivery. Use require for Node built-ins.')
+              break
+            }
+            if (n.type === 'CallExpression' && node(n.callee)?.type === 'Identifier' && nameOf(n.callee) === 'require') {
+              const specifier = literal(children(n.arguments)[0])
+              if (!specifier || !isBuiltin(specifier)) {
+                issue(file, 'Bundle all dependencies before delivery. Unresolved require: ' + (specifier ?? '(dynamic)'))
+                break
+              }
+            }
+          }
+        } catch (error) { issue(file, 'CommonJS: ' + (error as Error).message) }
+      }
+    } else if (JS_FILE.test(file)) parseModule(file)
     else if (/\.html?$/i.test(file)) parseHtml(file)
     else if (/\.css$/i.test(file)) parseCss(file)
   }

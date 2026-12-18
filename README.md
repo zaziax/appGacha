@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Electron-37-47848F?logo=electron&amp;logoColor=white" alt="Electron 37" />
+  <img src="https://img.shields.io/badge/Electron-45-47848F?logo=electron&amp;logoColor=white" alt="Electron 45" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&amp;logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript 5" />
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&amp;logoColor=white" alt="Vite 8" />
@@ -35,7 +35,7 @@
 <p align="center">
   <a href="https://appgacha.com/#download"><strong>Download AppGacha</strong></a> ·
   <a href="https://github.com/zaziax/appGacha/releases">Releases</a> ·
-  <a href="docs/mcp.md">MCP setup</a> ·
+  <a href="docs/mcp.md">CLI / MCP setup</a> ·
   <a href="https://github.com/zaziax/appGacha/issues">Feedback</a>
 </p>
 
@@ -56,7 +56,7 @@ AppGacha turns a plain-language request into a **capsule**: a small HTML/CSS/Jav
 - **Use it on your desktop.** Open apps from shortcuts, or use frameless, always-on-top widgets.
 - **Keep your tools together.** Organize apps on your shelf and switch between them in a GachaSpace workspace.
 - **Keep control.** Inspect the generated code, export capsules, and bring your own OpenAI-compatible API key.
-- **Build with another agent.** Connect a compatible local MCP client to create new capsules using your existing agent workflow.
+- **Build with another agent.** Connect a local MCP client or use the development CLI with your existing agent workflow.
 
 ![Example capsules: a ledger, notes, a game and a workout tracker](assets/readme/05-any-kind-of-app.png)
 
@@ -125,15 +125,15 @@ Capsules and their data stay local by default. Export them when you want to move
 
 ## Create capsules with your own agent
 
-**Experimental, available from 0.1.2.** AppGacha can act as a local MCP server: your external agent writes the app, while AppGacha provides the template, API documentation, checks, preview and installation onto the shelf.
+**Development builds** offer a local CLI and a compatible stdio MCP server. External agents write the app. AppGacha manages drafts, checks, previews and installation. The 0.1.3 release supports MCP.
 
-1. Open **Settings → External agents** and enable local MCP.
-2. Create a connection and copy its configuration into a client that supports launching local **stdio MCP** servers.
+1. Open **Settings → External agents** and enable local connections.
+2. Create a CLI connection and copy its command to a local agent, or create an MCP connection and copy its configuration into a local **stdio MCP** client.
 3. Keep AppGacha running and ask your agent to create, check and install a new capsule.
 
 This path does not use AppGacha's built-in generation credits. External model/provider charges may apply, and AI features inside a finished capsule still use your AppGacha AI configuration.
 
-MCP is off by default. Treat the connection token as a secret. It does not expose your existing capsules' private data or API keys.
+Connections are off by default. Protect their credentials. Tools can only access their own drafts. The optional [Node backend](docs/desktop-runtime.md) in development builds requires separate approval and can read and change files, access the internet and run programs as your OS user.
 
 [Connection instructions, limitations and security boundaries →](docs/mcp.md)
 
@@ -157,13 +157,13 @@ cd appGacha
 npm install
 ```
 
-Run `npm start` on Windows or `npm run start:mac` on macOS. Development requires Node.js 20+ and npm 10+; end users should use the packaged downloads above.
+Run `npm start` on Windows or `npm run start:mac` on macOS. Development requires Node.js 22.12+ and npm 10+; end users should use the packaged downloads above.
 
 | Read more | What you will find |
 |---|---|
 | [Development guide](docs/development.md) | Build, test, package, architecture and source map |
 | [Capsule specification](docs/egg-spec.md) | Manifest, permissions and bridge APIs |
-| [MCP guide](docs/mcp.md) | External-agent authoring and connection setup |
+| [CLI / MCP guide](docs/mcp.md) | External-agent authoring and connection setup |
 | [Generation quality](docs/generation-quality.md) | Build, validation and repair workflow |
 | [Runtime](docs/runtime.md) · [Security](docs/threat-model.md) | Isolation and capability boundaries |
 | [Manual release checklist](docs/release-manual-checklist.md) | Installation and cross-platform verification |

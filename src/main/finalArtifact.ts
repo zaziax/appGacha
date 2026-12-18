@@ -43,6 +43,7 @@ export async function verifyFinalArtifact(dir: string, signal: AbortSignal, scen
     throw new Error('Final artifact did not pass all submitted interaction scenarios')
   }
   const verification: BuildVerification = {
+    ...(result.environment?.backend ? { backend: 'not-run' as const } : {}),
     level: result.coverage?.scenarios === 'passed' && scenarios.length ? 'scenarios' : 'startup',
     scenariosPassed: result.scenarios?.filter(s => s.ok).length ?? 0
   }
