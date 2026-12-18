@@ -20,6 +20,15 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 }
 
 contextBridge.exposeInMainWorld('shelf', {
+  wishboardGet: () => invoke('wishboard:get'),
+  wishboardConfigure: (value: unknown) => invoke('wishboard:configure', value),
+  wishboardActivate: (pageId: string) => invoke('wishboard:activate', pageId),
+  wishboardGenerate: (pageId: string, cellId: string, wish: string, lang: string) => invoke('wishboard:generate', pageId, cellId, wish, lang),
+  wishboardCancel: () => invoke('wishboard:cancel'),
+  wishboardViews: (rects: unknown[], visible: boolean, lang: string) => invoke('wishboard:views', rects, visible, lang),
+  wishboardReload: (cellId: string) => invoke('wishboard:reload', cellId),
+  onWishboardChanged: (callback: (value: unknown) => void) => subscribe('wishboard:changed', callback),
+  onWishboardProgress: (callback: (value: unknown) => void) => subscribe('wishboard:progress', callback),
   eggStorageStatus: () => invoke('shelf:eggStorageStatus'),
   chooseEggDirectory: (copyExisting: boolean) => invoke('shelf:chooseEggDirectory', copyExisting),
   resetEggDirectory: (copyExisting: boolean) => invoke('shelf:resetEggDirectory', copyExisting),

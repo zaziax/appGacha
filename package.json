@@ -30,6 +30,7 @@
     "test:runtime": "node tests/run-runtime-electron.cjs",
     "test:dialogs": "node tests/run-dialogs-electron.cjs",
     "test:mcp": "node tests/run-mcp-electron.cjs",
+    "test:wishboard": "npm run build && node tests/run-wishboard-electron.cjs",
     "pretest:db": "electron-rebuild -w better-sqlite3",
     "test:db": "tsc && node test-db.cjs",
     "test:all": "npm run test && npm run test:db",

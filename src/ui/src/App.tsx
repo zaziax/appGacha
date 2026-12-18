@@ -8,6 +8,7 @@ import { getGachaState, subscribeGacha, onGachaDone, setGachaUpgrade } from './g
 import { TitleBar } from './components/TitleBar'
 import { MachineView } from './components/MachineView'
 import { SpaceView } from './components/SpaceView'
+import { WishboardView } from './components/WishboardView'
 import { EggCard } from './components/EggCard'
 import { CloudEggCard } from './components/CloudEggCard'
 import { CapsulePageActive } from './components/CapsulePreview'
@@ -23,7 +24,7 @@ import { ShelfToolbar, SortMode } from './components/ShelfToolbar'
 import { Toast, useToast } from './components/Toast'
 import { sfx, setSoundEnabled } from './sound'
 
-type View = 'machine' | 'shelf' | 'space'
+type View = 'machine' | 'shelf' | 'space' | 'wishboard'
 
 /** 能力筛选 chip 的固定显示顺序 */
 const PERM_ORDER = ['ai', 'db', 'storage', 'fs', 'notify', 'schedule', 'window', 'network']
@@ -33,7 +34,7 @@ export default function App() {
   const { t } = useTranslation()
   const [eggs, setEggs] = useState<EggInfo[]>([])
   const [view, setView] = useState<View>('machine')
-  const [visited, setVisited] = useState({ shelf: false, space: false })
+  const [visited, setVisited] = useState({ shelf: false, space: false, wishboard: false })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [closePromptOpen, setClosePromptOpen] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
@@ -54,6 +55,11 @@ export default function App() {
   const [hasSyncAccess, setHasSyncAccess] = useState(false)
   const [auth, setAuth] = useState<AuthStatus>({ loggedIn: false })
   const gachaRunning = useSyncExternalStore(subscribeGacha, getGachaRunning)
+  const [boardRunning, setBoardRunning] = useState(false)
+  useEffect(() => {
+    void shelf.wishboardGet().then(value => setBoardRunning(Boolean(value.build?.running))).catch(() => {})
+    return shelf.onWishboardChanged(value => setBoardRunning(Boolean(value.build?.running)))
+  }, [])
 
   // ─── 搜索 / 筛选 / 排序 ───
   const [query, setQuery] = useState('')
@@ -356,6 +362,7 @@ export default function App() {
         view={view}
         onViewChange={changeView}
         gachaRunning={gachaRunning}
+        boardRunning={boardRunning}
         gachaStage={gachaRunning ? t('app.gachaRunning') : null}
         onImport={handleImport}
         onSettings={() => setSettingsOpen(true)}
@@ -375,6 +382,11 @@ export default function App() {
               <SpaceView active={view === 'space'} eggs={eggs} categories={catData} onToast={showToast} dimmed={modalOpen} />
             </div>
           </CapsulePageActive.Provider>
+        )}
+        {visited.wishboard && (
+          <div className={`absolute inset-0${view === 'wishboard' ? '' : ' invisible'}`} inert={view !== 'wishboard'}>
+            <WishboardView active={view === 'wishboard'} dimmed={modalOpen} onToast={showToast} />
+          </div>
         )}
         {visited.shelf && (
           <CapsulePageActive.Provider value={view === 'shelf'}>

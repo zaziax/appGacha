@@ -11,6 +11,7 @@ import { registerBillingChannels } from './channels/billingChannels'
 import { registerSyncChannels } from './channels/syncChannels'
 import { registerUpdateChannels } from './channels/updateChannels'
 import { registerMcpChannels } from './channels/mcpChannels'
+import { registerWishboardChannels } from './wishboard'
 import { registerWindowControls, bindWindowStateEvents } from './channels/windowChannels'
 
 export { importGachaFile }
@@ -26,4 +27,5 @@ export function registerShelfChannels(): void {
   registerSyncChannels()
   registerUpdateChannels()
   registerMcpChannels()
+  registerWishboardChannels()
 }
