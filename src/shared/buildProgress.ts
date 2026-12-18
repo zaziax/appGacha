@@ -4,6 +4,7 @@ export function buildProgressKey(event: { stage: string; detail?: string | { key
   if (detail === 'feed.modelReasoning') return 'live.reasoning'
   if (detail === 'feed.modelTools') return 'live.preparingOperations'
   if (detail === 'feed.turn') return 'live.awaitingModel'
+  if (detail === 'feed.dependencies') return 'feed.dependencies'
   if (detail === 'feed.checking') return 'live.checking'
   const activity = event.activity
   if (activity) {

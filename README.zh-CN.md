@@ -157,7 +157,7 @@ cd appGacha
 npm install
 ```
 
-Windows 使用 `npm start`，macOS 使用 `npm run start:mac`。开发需要 Node.js 22.12+ 和 npm 10+；普通用户直接下载上方的安装包即可。
+Windows 使用 `npm start`，macOS 使用 `npm run start:mac`。开发需要 Node.js 22.19+ 和 npm 10+；普通用户直接下载上方的安装包即可。
 
 | 文档 | 内容 |
 |---|---|

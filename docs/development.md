@@ -33,13 +33,13 @@ Build commands below run from the repository root. This guide keeps the technica
 
 - **Validation** — Static checks and isolated runtime checks cover structure, startup and submitted interaction scenarios. Final delivery is revalidated after resource pruning. Passing these checks is not a guarantee of complete business correctness. See [generation quality](generation-quality.md).
 
-- **Function-Calling Driver** — The built-in generator uses `fcDriver` for planning, indexed file reads, search, writes, hash-checked edits, checks and completion. It supports streaming, context compaction, checkpoints and bounded truncation recovery. The current per-run guardrails are 60 turns, 300,000 cumulative output tokens and 15 minutes; input tokens are not part of that output guardrail. See [generation quality](generation-quality.md) for accounting and recovery boundaries.
+- **Built-in generator** uses Pi Agent Core to schedule tools. AppGacha owns model requests, file access, dependency builds, checkpoints and verification. A run is limited to 60 turns, 300,000 output tokens and 15 minutes. Run `npm run test:pi` to exercise both channels against local fixtures. See [generation quality](generation-quality.md) for recovery and accounting.
 
 ## Quick Start
 
 ### Prerequisites
 
-- **Node.js** ≥ 22.12
+- **Node.js** ≥ 22.19
 - **npm** ≥ 10
 - **Windows 10/11 x64** or **macOS on Apple silicon**
 
@@ -49,7 +49,7 @@ Build commands below run from the repository root. This guide keeps the technica
 git clone https://github.com/zaziax/appGacha.git
 cd appGacha
 npm install
-npm start              # Full build (tsc + vite) → launch Electron (Windows)
+npm start              # Full build (tsc + Pi + vite) → launch Electron (Windows)
 npm run start:mac      # macOS
 ```
 
@@ -120,7 +120,7 @@ If npm installs fail on native binaries in mainland China:
 │                                                                  │
 │  ┌────────────────┐  ┌────────────────┐  ┌───────────────────┐  │
 │  │  Gacha Core     │  │  Egg Manager   │  │  Auth              │  │
-│  │  fcDriver       │  │  install       │  │  Google OAuth      │  │
+│  │  Pi Agent Core  │  │  install       │  │  Google OAuth      │  │
 │  │  validate_egg   │  │  export/import │  │  Email login       │  │
 │  │  test_egg       │  │  upgrade       │  │                    │  │
 │  │  pipeline       │  │  rollback      │  │                    │  │
@@ -163,7 +163,9 @@ appGacha/
 │   ├── main/                    # Electron main process
 │   │   ├── index.ts             #   Entry, single-instance lock, CLI routing, quit sync
 │   │   ├── pipeline.ts          #   Gacha pipeline (coin→crank→clack→pop)
-│   │   ├── fcDriver.ts          #   Custom function-calling loop (workspace tools, SSE, context compaction)
+│   │   ├── buildSession.ts      #   Host tools, budgets, context and checks
+│   │   ├── piDriver.ts          #   Pi Agent Core scheduling
+│   │   ├── fcDriver.ts          #   Compatibility scheduler
 │   │   ├── validate.ts          #   Static egg validation (schema, forbidden APIs, emoji, CSP)
 │   │   ├── test.ts              #   Runtime egg testing (headless + screenshot + console)
 │   │   ├── aiChannel.ts         #   Managed AI + BYOK channel (safeStorage-encrypted credentials)

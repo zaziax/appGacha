@@ -4,7 +4,7 @@
  * - direct：用户自有 OpenAI 兼容 Key，直连不花积分
  * - proxy ：登录 + 平台代理通道启用时，经后端 /proxy/chat 转发，按 token 扣积分
  *
- * 所有 AI 调用点（fcDriver 扭蛋机芯 / wishChat 许愿引导 / wishSuggest 灵感骰子 /
+ * 所有 AI 调用点（扭蛋构建 / wishChat 许愿引导 / wishSuggest 灵感骰子 /
  * capabilities/ai 蛋内 egg.ai）统一走本模块，不再各自拼 URL。
  */
 

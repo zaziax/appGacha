@@ -6,7 +6,7 @@
 
 ## 当前开发进展
 
-已落地[桌面运行时](desktop-runtime.md)、[本地 CLI 和 MCP](mcp.md)、自定义挂件验收和 [Airpost 示例](../examples/podcast/app)。macOS 开发测试覆盖 Node 24、SQLite、后台按会话授权、构建期依赖打包与离线音频。作者侧支持多文件后台、公开 npm 依赖解析、锁文件和缓存，运行端不会安装 npm 包。内置升级和续建已支持隔离试跑与失败恢复，发布新版时保留最新用户数据。还需 Windows 实机验证、签名候选包的升级演练与内置 Agent 迁移。以下是最初的规划基线。
+已落地[桌面运行时](desktop-runtime.md)、[本地 CLI 和 MCP](mcp.md)、自定义挂件验收和 [Airpost 示例](../examples/podcast/app)。macOS 开发测试覆盖 Node 24、SQLite、后台按会话授权、构建期依赖打包与离线音频。作者侧支持多文件后台、公开 npm 依赖解析、锁文件和缓存，运行端不会安装 npm 包。内置升级和续建已支持隔离试跑与失败恢复，发布新版时保留最新用户数据。还需 Windows 实机验证、签名候选包的升级演练与真实模型对照。以下是最初的规划基线。
 
 ## 从 0.1.3 出发
 
@@ -32,7 +32,7 @@
 
 ## 两个构建入口
 
-**AppGacha 内置构建采用 Pi Coding Agent SDK。** Pi 负责阅读和修改多文件工程、工具调用、会话和错误修复。AppGacha 保留模型通道、草稿工作区、依赖构建、真实窗口预览、交互验收和最终安装。沿现有 driver 接口接入 Pi，迁移期保留 `fcDriver` 供同题对照和回退。比较同模型同预算下的实际可用率、人工接手次数、耗时和用量，另测取消、重试和断点恢复对平台扣费的影响。[生成驱动入口](../src/main/pipeline.ts) · [模型通道](../src/main/aiChannel.ts) · [Pi SDK](https://docs.pi.dev/latest/sdk)
+**内置扭蛋构建已接入 Pi Agent Core 1.10.0。** Pi 调度多轮请求，校验工具参数并按顺序执行 AppGacha 提供的工具。宿主管理模型通道、会话记录、预算、草稿工作区、依赖构建、真实窗口预览、交互验收和最终安装。使用 [Agent Core](https://github.com/earendil-works/pi/tree/v1.10.0/packages/agent) 可以直接复用这些能力，避免引入终端工具、全局扩展、个人凭据和独立的重试策略。保留 `fcDriver` 供同题对照和回退。比较同模型同预算下的实际可用率、人工接手次数、耗时和用量，另测取消、重试和断点恢复对平台扣费的影响。[生成驱动入口](../src/main/pipeline.ts) · [模型通道](../src/main/aiChannel.ts) · [驱动验证](generation-quality.md)
 
 **ChatGPT 桌面端和 Codex 走本地插件。** 外部智能体直接调用同一套草稿、预览和安装工具，省去再次转交 Pi 的成本。第一步做成可本地安装的插件，用户在 AppGacha 确认配对即可使用，并可随时撤销连接。首个内测流程是「创建悬浮钢琴 → 查看真实预览 → 入柜」。下一步是按应用 ID 找到旧钢琴、添加节拍器、保留用户设置。公开目录的本地 MCP 提交目前需要 OpenAI 合作伙伴资格和组织许可，独立于桌面版发布时间。网页与手机远程管理桌面设备留待后续。[现有 MCP 能力](mcp.md) · [OpenAI 桌面插件提交条件](https://developers.openai.com/plugins/deploy/desktop-only)
 

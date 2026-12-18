@@ -11,6 +11,8 @@ vi.mock('../src/main/aiChannel', () => ({ resolveAiEndpoint: mocks.endpoint, cha
 vi.mock('../src/main/log', () => ({ logLine: mocks.log }))
 vi.mock('../src/main/fcStream', async importOriginal => ({ ...await importOriginal<object>(), streamCompletion: mocks.stream }))
 vi.mock('../src/main/runtimeScenarios', async importOriginal => ({ ...await importOriginal<object>(), waitForRuntime: mocks.wait }))
+import { runBuildDriver } from '../src/main/buildDriver'
+import { runPiDriver } from '../src/main/piDriver'
 import { runFcDriver, type DriverJob } from '../src/main/fcDriver'
 import { CompletionStreamError, HttpError, type StreamResult, type StreamToolCall } from '../src/main/fcStream'
 import { checkpointMessages, compactMessages } from '../src/main/fcContext'
@@ -91,7 +93,9 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-describe('driver lifecycle without network or Electron windows', () => {
+const schedulers = [{ name: 'fc', run: runFcDriver }, { name: 'pi', run: runPiDriver }]
+
+describe.each(schedulers)('$name driver lifecycle without network or Electron windows', ({ run, name }) => {
   it('shows ordinary text alongside tools without forwarding provider reasoning to the feed', async () => {
     const onActivity = vi.fn()
     mocks.stream.mockImplementation(async (_endpoint, _messages, _tools, onContent, _signal, options) => {
@@ -101,7 +105,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       result.message.reasoning_content = '检查入口'
       return result
     })
-    await expect(runFcDriver(job({ onActivity }))).resolves.toMatchObject({ ok: true })
+    await expect(run(job({ onActivity }))).resolves.toMatchObject({ ok: true })
     expect(JSON.stringify(onActivity.mock.calls)).not.toContain('检查入口')
     expect(onActivity).toHaveBeenCalledWith('think', '现在开始实现。', 'think-1')
     const contentIndex = onActivity.mock.calls.findIndex(([, text]) => text === '现在开始实现。')
@@ -114,7 +118,7 @@ describe('driver lifecycle without network or Electron windows', () => {
     replies(answer([plan(), toolCall('write_file', { path: 'app.js', content: 'PRIVATE-ONE\nPRIVATE-TWO' }),
       toolCall('edit_file', { path: 'app.js', old_text: 'PRIVATE-ONE\nPRIVATE-TWO', new_text: 'PRIVATE-THREE\nPRIVATE-FOUR\nPRIVATE-FIVE' }),
       toolCall('finish', { summary: 'Ready' })]))
-    await expect(runFcDriver(job({ onActivity }))).resolves.toMatchObject({ ok: true })
+    await expect(run(job({ onActivity }))).resolves.toMatchObject({ ok: true })
     expect(onActivity).toHaveBeenCalledWith('write', { key: 'feed.edit', params: { path: 'app.js', oldLines: 2, newLines: 3 } })
     expect(mocks.log.mock.calls).toContainEqual(['[fc] tool completed:', expect.objectContaining({ tool: 'edit_file', path: 'app.js', replacedLines: 2, replacementLines: 3, status: 'completed' })])
     expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('PRIVATE')
@@ -123,7 +127,7 @@ describe('driver lifecycle without network or Electron windows', () => {
   it('does not reuse success after an edit or a source change outside file tools', async () => {
     replies(answer([plan(), toolCall('write_file', { path: 'app.js', content: 'one' }), toolCall('check_egg', {})]),
       answer([toolCall('edit_file', { path: 'app.js', old_text: 'one', new_text: 'two' }), toolCall('finish', {})]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: true })
     expect(mocks.runtime).toHaveBeenCalledTimes(2)
     mocks.runtime.mockClear()
     let request = 0
@@ -132,7 +136,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       fs.writeFileSync(path.join(staging, 'app.js'), 'changed outside tool')
       return answer([toolCall('finish', {})])
     })
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: true })
     expect(mocks.runtime).toHaveBeenCalledTimes(2)
   })
 
@@ -140,7 +144,7 @@ describe('driver lifecycle without network or Electron windows', () => {
     mocks.runtime.mockResolvedValueOnce({ ok: false, blank: false, crashed: false, consoleErrors: ['PRIVATE-ERROR'], widgetIssues: [], diagnostics: [],
       coverage: { startup: 'passed', scenarios: 'failed' }, scenarios: [{ name: scenario.name, ok: false, steps: [{ action: 'click', ok: false, error: 'PRIVATE-ERROR' }] }] })
     replies(answer([toolCall('check_egg', { scenarios: [scenario] })]), answer([toolCall('finish', {})]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: true })
     expect(mocks.runtime).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('PRIVATE-ERROR')
     expect(mocks.log.mock.calls).toContainEqual(['[fc] check completed:', expect.objectContaining({ passed: false, scenarios: [expect.objectContaining({ status: 'failed' })] })])
@@ -157,10 +161,10 @@ describe('driver lifecycle without network or Electron windows', () => {
         clock += 30_001
         return answer([toolCall('finish', {})])
       })
-      await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+      await expect(run(job())).resolves.toMatchObject({ ok: true })
       expect(mocks.runtime).toHaveBeenCalledTimes(2)
       replies(answer([toolCall('finish', {})]))
-      await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+      await expect(run(job())).resolves.toMatchObject({ ok: true })
       expect(mocks.runtime).toHaveBeenCalledTimes(3)
     } finally { now.mockRestore() }
   })
@@ -169,7 +173,7 @@ describe('driver lifecycle without network or Electron windows', () => {
     const nextScenario = { ...scenario, steps: [...scenario.steps, { action: 'wait' as const, ms: 1 }] }
     replies(answer([toolCall('check_egg', { scenarios: [scenario] })]),
       answer([toolCall('check_egg', { scenarios: [nextScenario], scenario_change_reason: 'Add settling wait' }), toolCall('finish', {})]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: true })
     expect(mocks.runtime).toHaveBeenCalledTimes(2)
     expect(mocks.log.mock.calls).toContainEqual(['[fc] check completed:', expect.objectContaining({ scenariosChanged: true, reused: false })])
     expect(mocks.runtime.mock.calls[1][1].scenarios).toEqual([nextScenario])
@@ -183,7 +187,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       if (request >= 46) expect(JSON.stringify(messages)).toContain('HOST WRAP-UP')
       return answer([request === 48 ? toolCall('finish', {}) : toolCall('list_files', {})])
     })
-    await expect(runFcDriver(job({ onActivity }))).resolves.toMatchObject({ ok: true, turns: 48 })
+    await expect(run(job({ onActivity }))).resolves.toMatchObject({ ok: true, turns: 48 })
     expect(onActivity.mock.calls.filter(([, text]) => text?.key === 'feed.wrappingUp')).toHaveLength(1)
   })
 
@@ -208,7 +212,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       return new Response(event({ choices: [{ delta: { tool_calls: calls.map((call, index) => ({ index, ...call })) }, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n')
     })
     const onStage = vi.fn()
-    await expect(runFcDriver(job({ onStage }))).resolves.toMatchObject({ ok: true, turns: 2 })
+    await expect(run(job({ onStage }))).resolves.toMatchObject({ ok: true, turns: 2 })
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
     expect(onStage.mock.calls.some(([stage]) => stage === 'fail')).toBe(false)
     expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toContain('ready')
@@ -219,7 +223,7 @@ describe('driver lifecycle without network or Electron windows', () => {
   it('preserves completed files and stops after three bounded automatic recoveries', async () => {
     mocks.stream.mockResolvedValueOnce(answer([plan(), toolCall('write_file', { path: 'done.js', content: 'export const done = 1;' })]))
       .mockRejectedValue(new CompletionStreamError('truncated', 'length'))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(5) // initial completed turn + length + 3 recoveries
     expect(mocks.wait).toHaveBeenCalledTimes(3)
     expect(fs.readFileSync(path.join(staging, 'done.js'), 'utf8')).toContain('done = 1')
@@ -232,7 +236,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       requestedMaxTokens: 16384, effectiveMaxTokens: 4096, contentChars: 2, reasoningChars: 0,
       toolArgumentChars: 0, toolCalls: 0, estimatedOutputTokens: 1
     })).mockResolvedValueOnce(answer([plan(), toolCall('finish', { summary: 'Ready' })]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: true })
     expect(mocks.stream.mock.calls[1][5].maxOutputTokens).toBe(16384)
     expect(snapshots.at(-1)!.totalTokens).toBeGreaterThanOrEqual(4096)
   })
@@ -241,13 +245,13 @@ describe('driver lifecycle without network or Electron windows', () => {
     const caller = new AbortController()
     mocks.stream.mockRejectedValueOnce(new CompletionStreamError('truncated', 'length'))
     mocks.wait.mockImplementationOnce(async () => caller.abort())
-    await expect(runFcDriver(job({ signal: caller.signal }))).resolves.toMatchObject({ ok: false, error: { key: 'err.cancelled' } })
+    await expect(run(job({ signal: caller.signal }))).resolves.toMatchObject({ ok: false, error: { key: 'err.cancelled' } })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
   })
 
   it('persists exhausted recovery count through resume instead of starting a new loop', async () => {
     mocks.stream.mockRejectedValue(new CompletionStreamError('truncated', 'length'))
-    await expect(runFcDriver(job({ resume: { messages: [], turns: 4, rounds: 1, totalTokens: 10000,
+    await expect(run(job({ resume: { messages: [], turns: 4, rounds: 1, totalTokens: 10000,
       truncationRecoveries: 3, outputLimit: 32768 } }))).resolves.toMatchObject({ ok: false, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
     expect(mocks.wait).not.toHaveBeenCalled()
@@ -256,13 +260,13 @@ describe('driver lifecycle without network or Electron windows', () => {
   it('counts length failures toward the output budget and never runs another paid turn beyond it', async () => {
     mocks.stream.mockResolvedValueOnce(answer([plan()], { estimatedTokens: 299000 }))
       .mockRejectedValueOnce(new CompletionStreamError('truncated', 'length'))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, error: { key: 'err.tokenBudget' } })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, error: { key: 'err.tokenBudget' } })
     expect(mocks.stream.mock.calls[1][5].maxOutputTokens).toBe(1000)
     expect(mocks.stream).toHaveBeenCalledTimes(2)
   })
   it('runs set_plan → write_file → finish and checkpoints valid tool history after every action', async () => {
     replies(answer([plan(), toolCall('write_file', { path: 'app.js', content: 'export const timer = true;' }), toolCall('finish', { summary: 'Ready' })]))
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result).toMatchObject({ ok: true, turns: 1, verification: { level: 'startup', scenariosPassed: 0 } })
     expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toBe('export const timer = true;')
     expect(mocks.runtime).toHaveBeenCalledTimes(1)
@@ -275,7 +279,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       answer([plan(), toolCall('finish', { summary: 'Too early' }), toolCall('write_file', { path: 'app.js', content: 'export const included = true;' })]),
       answer([toolCall('finish', { summary: 'Now complete' })])
     )
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result).toMatchObject({ ok: true, turns: 2 })
     expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toContain('included')
     expect(mocks.runtime).toHaveBeenCalledTimes(1)
@@ -289,7 +293,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       caller.abort()
       return answer([plan(), toolCall('write_file', { path: 'late.js', content: 'late' })])
     })
-    const result = await runFcDriver(job({ signal: caller.signal }))
+    const result = await run(job({ signal: caller.signal }))
     expect(result).toMatchObject({ ok: false, error: { key: 'err.cancelled' }, checkpointed: true })
     expect(fs.existsSync(path.join(staging, 'late.js'))).toBe(false)
     expect(mocks.runtime).not.toHaveBeenCalled()
@@ -299,7 +303,7 @@ describe('driver lifecycle without network or Electron windows', () => {
   it('does not resolve a provider for an already cancelled task', async () => {
     const caller = new AbortController()
     caller.abort()
-    await expect(runFcDriver(job({ signal: caller.signal }))).resolves.toMatchObject({ ok: false, error: { key: 'err.cancelled' } })
+    await expect(run(job({ signal: caller.signal }))).resolves.toMatchObject({ ok: false, error: { key: 'err.cancelled' } })
     expect(mocks.endpoint).not.toHaveBeenCalled()
     expect(mocks.stream).not.toHaveBeenCalled()
   })
@@ -308,7 +312,7 @@ describe('driver lifecycle without network or Electron windows', () => {
     const caller = new AbortController()
     mocks.stream.mockRejectedValueOnce(new HttpError(429, 'rejected'))
     mocks.wait.mockImplementationOnce(async () => caller.abort())
-    await expect(runFcDriver(job({ signal: caller.signal }))).resolves.toMatchObject({ ok: false, error: { key: 'err.cancelled' }, checkpointed: true })
+    await expect(run(job({ signal: caller.signal }))).resolves.toMatchObject({ ok: false, error: { key: 'err.cancelled' }, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
     expect(mocks.wait).toHaveBeenCalledTimes(1)
   })
@@ -316,7 +320,7 @@ describe('driver lifecycle without network or Electron windows', () => {
   it('does not execute a later tool if cancellation occurs between actions', async () => {
     const caller = new AbortController()
     replies(answer([plan(), toolCall('write_file', { path: 'not-written.js', content: 'not written' })]))
-    const result = await runFcDriver(job({ signal: caller.signal, onActivity: type => { if (type === 'think') caller.abort() } }))
+    const result = await run(job({ signal: caller.signal, onActivity: type => { if (type === 'think') caller.abort() } }))
     expect(result).toMatchObject({ ok: false, error: { key: 'err.cancelled' }, checkpointed: true })
     expect(fs.existsSync(path.join(staging, 'not-written.js'))).toBe(false)
     assertLegalHistory(snapshots.at(-1)!.messages)
@@ -329,14 +333,14 @@ describe('driver lifecycle without network or Electron windows', () => {
       caller.abort()
       return { ok: true, coverage: { startup: 'passed', scenarios: 'not-run' }, scenarios: [] }
     })
-    const result = await runFcDriver(job({ signal: caller.signal }))
+    const result = await run(job({ signal: caller.signal }))
     expect(result).toMatchObject({ ok: false, error: { key: 'err.cancelled' }, checkpointed: true })
     assertLegalHistory(snapshots.at(-1)!.messages)
   })
 
   it('checkpoints incomplete streams without blindly repeating accepted requests', async () => {
     mocks.stream.mockRejectedValueOnce(new CompletionStreamError('incomplete_stream', 'missing marker'))
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result).toMatchObject({ ok: false, checkpointed: true })
     expect(String(result.error)).toContain('incomplete_stream')
     expect(mocks.stream).toHaveBeenCalledTimes(1)
@@ -345,23 +349,23 @@ describe('driver lifecycle without network or Electron windows', () => {
 
   it('does not retry unknown transport errors or HTTP 402', async () => {
     mocks.stream.mockRejectedValueOnce(new Error('connection lost after acceptance'))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
     mocks.stream.mockReset().mockRejectedValueOnce(new HttpError(402, 'credits'))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, error: { key: 'err.insufficientCredits' }, checkpointed: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, error: { key: 'err.insufficientCredits' }, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
   })
 
   it.each([403, 409, 500, 502, 503])('does not repeat an uncertain or rejected HTTP %s request', async status => {
     mocks.stream.mockRejectedValueOnce(new HttpError(status, 'bounded business error'))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
     expect(mocks.wait).not.toHaveBeenCalled()
   })
 
   it('retries explicitly rejected 429s only, and never exceeds three attempts', async () => {
     mocks.stream.mockRejectedValue(new HttpError(429, 'rate limit'))
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result.ok).toBe(false)
     expect(mocks.stream).toHaveBeenCalledTimes(3)
     expect(mocks.wait).toHaveBeenCalledTimes(2)
@@ -372,7 +376,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       answer([toolCall('write_file', { path: 'app.js', content: 'wrong' })]),
       answer([plan(), toolCall('write_file', { path: 'app.js', content: 'export const ready = true;' }), toolCall('finish', { summary: 'Ready' })])
     )
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: true })
     expect(JSON.stringify(histories[1])).toContain('Call set_plan')
     expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toContain('export const ready')
   })
@@ -382,7 +386,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       answer([plan(), toolCall('check_egg', { scenarios: [scenario] })]),
       answer([toolCall('check_egg', {}), toolCall('finish', { summary: 'Ready' })])
     )
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result).toMatchObject({ ok: true, verification: { level: 'scenarios', scenariosPassed: 1 } })
     expect(mocks.runtime).toHaveBeenCalledTimes(2)
     for (const [, options] of mocks.runtime.mock.calls) expect(options.scenarios).toEqual([scenario])
@@ -390,7 +394,7 @@ describe('driver lifecycle without network or Electron windows', () => {
 
   it('rejects silent removal of regression scenarios', async () => {
     replies(answer([plan(), toolCall('check_egg', { scenarios: [scenario] })]), answer([toolCall('check_egg', { scenarios: [] }), toolCall('finish', { summary: 'Ready' })]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true, verification: { level: 'scenarios' } })
+    await expect(run(job())).resolves.toMatchObject({ ok: true, verification: { level: 'scenarios' } })
     expect(mocks.runtime).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(snapshots.at(-1)?.messages)).toContain('scenario_change_reason')
     expect(mocks.runtime.mock.calls.at(-1)?.[1].scenarios).toEqual([scenario])
@@ -403,7 +407,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       diagnostics: [], consoleErrors: [], widgetIssues: [], blank: false, crashed: false }))
     replies(answer([plan(), toolCall('check_egg', { scenarios: [scenario] })]),
       answer([toolCall('check_egg', { scenarios: [], scenario_change_reason: 'Testing is inconvenient' }), toolCall('finish', {})]))
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result.ok).toBe(false)
     expect(mocks.runtime.mock.calls.every(([, options]) => options.scenarios.length === 1)).toBe(true)
   })
@@ -411,7 +415,7 @@ describe('driver lifecycle without network or Electron windows', () => {
   it('stops repeated identical failures and does not execute remaining tool calls', async () => {
     mocks.validate.mockReturnValue([{ file: 'app.js', message: 'Missing module' }])
     replies(answer([plan(), toolCall('check_egg', {}), toolCall('check_egg', {}), toolCall('check_egg', {}), toolCall('write_file', { path: 'never.js', content: 'never' })]))
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result).toMatchObject({ ok: false, checkpointed: true })
     expect(String(result.error)).toContain('same verification failure')
     expect(fs.existsSync(path.join(staging, 'never.js'))).toBe(false)
@@ -429,7 +433,7 @@ describe('driver lifecycle without network or Electron windows', () => {
         consoleErrors: [`exception: ReferenceError: missing is not defined [${url}:5]`] }
     })
     replies(...Array.from({ length: 5 }, () => answer([toolCall('check_egg', {})])))
-    const result = await runFcDriver(job())
+    const result = await run(job())
     expect(result).toMatchObject({ ok: false, checkpointed: true })
     expect(String(result.error)).toContain('same verification failure')
     expect(mocks.stream).toHaveBeenCalledTimes(3)
@@ -445,7 +449,7 @@ describe('driver lifecycle without network or Electron windows', () => {
       turns: 10, rounds: 2, totalTokens: 2000
     }
     replies(answer([plan(), toolCall('edit_file', { path: 'app.js', old_text: 'true', new_text: 'false' }), toolCall('finish', { summary: 'Ready' })]))
-    const result = await runFcDriver(job({ resume }))
+    const result = await run(job({ resume }))
     expect(result).toMatchObject({ ok: true, turns: 11, verification: { level: 'scenarios' } })
     expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toBe('export const preserved = false;')
     expect(mocks.runtime).toHaveBeenCalledTimes(2)
@@ -460,7 +464,7 @@ describe('driver lifecycle without network or Electron windows', () => {
     const messages = [{ role: 'system', content: 'old' }, { role: 'user', content: 'old' }, answer([oldCall]).message,
       { role: 'tool', tool_call_id: oldCall.id, content: 'passed', _tool: 'check_egg' }]
     replies(answer([toolCall('finish', { summary: 'Ready' })]))
-    const result = await runFcDriver(job({ resume: { messages, turns: 1, rounds: 1, totalTokens: 100, scenarios: [] } }))
+    const result = await run(job({ resume: { messages, turns: 1, rounds: 1, totalTokens: 100, scenarios: [] } }))
     expect(result).toMatchObject({ ok: true, verification: { level: 'startup' }, scenarios: [] })
     expect(mocks.runtime.mock.calls[0][1].scenarios).toEqual([])
     expect(snapshots.at(-1)?.scenarios).toEqual([])
@@ -468,18 +472,33 @@ describe('driver lifecycle without network or Electron windows', () => {
 
   it('keeps real total usage separate from the existing output soft budget', async () => {
     replies(answer([plan()], { usage: { promptTokens: 1_800_000, completionTokens: 100, totalTokens: 1_800_100 } }), answer([toolCall('finish', { summary: 'Ready' })]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: true, turns: 2 })
+    await expect(run(job())).resolves.toMatchObject({
+      ok: true, turns: 2,
+      stats: { driver: name, channel: 'direct', requests: 2, responsesWithUsage: 1,
+        reportedInput: 1_800_000, reportedOutput: 100, outputBudgetUsed: 200, toolResults: 2, toolErrors: 0 }
+    })
     expect(snapshots.at(-1)?.totalTokens).toBe(200)
+  })
+
+  it('stops after three identical dependency failures and never publishes the broken backend', async () => {
+    const onStage = vi.fn()
+    fs.mkdirSync(path.join(staging, 'backend-src'))
+    replies(...Array.from({ length: 3 }, () => answer([toolCall('finish', {})])))
+    expect(await run(job({ onStage }))).toMatchObject({ ok: false, checkpointed: true, turns: 3 })
+    expect(onStage).toHaveBeenCalledWith('clack', { key: 'feed.dependencies' })
+    expect(mocks.runtime).not.toHaveBeenCalled()
+    expect(mocks.stream).toHaveBeenCalledTimes(3)
+    expect(JSON.stringify(histories[2])).toContain('dependencies')
   })
 
   it('stops the next call when the existing output soft budget is exhausted', async () => {
     replies(answer([plan()], { estimatedTokens: 300_001 }))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, error: { key: 'err.tokenBudget' }, checkpointed: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, error: { key: 'err.tokenBudget' }, checkpointed: true })
     expect(mocks.stream).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('checkpoint review regressions', () => {
+describe.each(schedulers)('$name checkpoint review regressions', ({ run }) => {
   it('repairs incomplete older tool batches without changing the original history', () => {
     const first = toolCall('read_file', { path: 'app.js' })
     const second = toolCall('check_egg', {})
@@ -504,7 +523,7 @@ describe('checkpoint review regressions', () => {
   it('does not lose accepted regression scenarios across history compression and resume', async () => {
     const checked = toolCall('check_egg', { scenarios: [scenario] })
     replies(answer([plan(), checked]))
-    await expect(runFcDriver(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
     const savedState = snapshots.at(-1)!
     expect(savedState.scenarios).toEqual([scenario])
     const history: unknown[] = [{ role: 'system', content: 'system' }, { role: 'user', content: 'request' }, answer([checked]).message,
@@ -517,7 +536,36 @@ describe('checkpoint review regressions', () => {
     expect(JSON.stringify(history)).not.toContain('Start timer')
     mocks.runtime.mockClear()
     replies(answer([toolCall('finish', { summary: 'Ready' })]))
-    await expect(runFcDriver(job({ resume: { ...savedState, messages: checkpointMessages(history) } }))).resolves.toMatchObject({ ok: true, verification: { level: 'scenarios' } })
+    await expect(run(job({ resume: { ...savedState, messages: checkpointMessages(history) } }))).resolves.toMatchObject({ ok: true, verification: { level: 'scenarios' } })
     expect(mocks.runtime.mock.calls[0][1].scenarios).toEqual([scenario])
+  })
+})
+
+describe('build driver selection and Pi tool validation', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('uses Pi by default, rejects coercion and continues with the next safe action', async () => {
+    vi.stubEnv('APPGACHA_BUILD_DRIVER', undefined)
+    replies(answer([plan(), toolCall('write_file', { path: 'bad.js', content: 123 }),
+      toolCall('write_file', { path: 'good.js', content: 'export const ready = true' })]),
+    answer([toolCall('finish', {})]))
+    const result = await runBuildDriver(job())
+    expect(result).toMatchObject({ ok: true, stats: { driver: 'pi', toolErrors: 1, toolResults: 4 } })
+    expect(fs.existsSync(path.join(staging, 'bad.js'))).toBe(false)
+    expect(fs.existsSync(path.join(staging, 'good.js'))).toBe(true)
+    expect(JSON.stringify(histories[1])).toContain('invalid arguments for write_file')
+    assertLegalHistory(histories[1])
+  })
+
+  it('allows an explicit fallback on resume but never repeats a failed paid request automatically', async () => {
+    vi.stubEnv('APPGACHA_BUILD_DRIVER', 'pi')
+    mocks.stream.mockRejectedValueOnce(new HttpError(402, 'insufficient credits'))
+    const failed = await runBuildDriver(job())
+    expect(failed).toMatchObject({ ok: false, checkpointed: true, stats: { driver: 'pi', requests: 1 } })
+    expect(mocks.stream).toHaveBeenCalledTimes(1)
+    vi.stubEnv('APPGACHA_BUILD_DRIVER', 'fc')
+    replies(answer([plan(), toolCall('finish', {})]))
+    expect(await runBuildDriver(job({ resume: snapshots.at(-1)! }))).toMatchObject({ ok: true, stats: { driver: 'fc' } })
+    expect(mocks.stream).toHaveBeenCalledTimes(2)
   })
 })

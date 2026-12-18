@@ -15,7 +15,7 @@ vi.mock('../src/main/space', () => ({ closeForReplacement: host.close }))
 vi.mock('../src/main/settings', () => ({ getAiSettings: () => undefined }))
 vi.mock('../src/main/test', () => ({ testEgg: host.probe }))
 vi.mock('../src/main/log', () => ({ logLine: vi.fn() }))
-vi.mock('../src/main/fcDriver', () => ({ runFcDriver: vi.fn() }))
+vi.mock('../src/main/buildDriver', () => ({ runBuildDriver: vi.fn() }))
 vi.mock('../src/main/eggDoc', () => ({ generateEggDoc: () => 'app docs' }))
 vi.mock('../src/main/finalArtifact', () => ({
   pruneBuildResources: vi.fn(),

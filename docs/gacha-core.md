@@ -2,7 +2,7 @@
 
 > 本质：把智能体关进一个"只能造蛋"的世界。工作目录是隔离的装配舱，工具面只有蛋文件读写 + 验收工具，验收通过才移入收藏柜。
 >
-> 驱动实现：**自研 function calling 循环**（`src/main/fcDriver.ts`，见 design.md D2'）。管线定义 `GachaDriver` 接口，驱动可插拔。
+> 内置构建默认使用 [Pi Agent Core](../src/main/piDriver.ts)。[宿主会话](../src/main/buildSession.ts)统一管理模型、工具、预算与验收。兼容驱动可用于[回退和对照](generation-quality.md)。
 
 ## 1. 管线全景
 
@@ -13,13 +13,13 @@
 ① 投币       从蛋模板复制脚手架到装配舱 staging/<eggId>/
    │              管线写入 manifest 受保护字段（wish 不经智能体之手）
    ▼
-② 旋钮转动   fcDriver：主进程内 function calling 循环，智能体在舱内填空
-   │              工具: list_files / read_file / write_file / check_egg / finish
+② 旋钮转动   Pi 调度多轮模型请求与工具调用
+   │              宿主提供计划、项目读写、文档检索和验收工具
    ▼
 ③ 机芯咔咔   finish 触发验收：validate_egg(静态) → test_egg(离屏运行+截图)
-   │              不合格把问题清单喂回智能体修复，上限 3 轮
+   │              验收未通过时交回模型修复，同一问题连续出现三次时暂停
    ▼
-④ 咔哒！     通过 → 管线复写受保护字段 → 原子移入收藏柜 eggs/<name>.egg/
+④ 咔哒！     通过 → 管线复写受保护字段 → 原子移入收藏柜 eggs/<name>.gacha/
                超限 → "这次没扭出好蛋，再来一发？"（装配舱归档 failed/）
 ```
 
@@ -41,15 +41,15 @@ template/
 
 `wish` 原文由管线写入 manifest，不经智能体之手（保证留档保真）；出蛋前管线再次复写 `eggId`/`wish`/`hostApiVersion`/`createdBy`，篡改无效。
 
-## 3. fcDriver 会话配置
+## 3. 构建会话配置
 
 | 项 | 配置 |
 |---|---|
 | 作用域 | `staging/<eggId>/`，所有工具路径守卫拒绝舱外访问 |
-| 工具 | `list_files` / `read_file` / `write_file` / `check_egg` / `finish`，OpenAI tools 协议 |
+| 工具 | `set_plan`、`list_files`、`search_files`、`read_file`、`write_file`、`edit_file`、`read_guide`、`search_icon`、`check_egg`、`finish` |
 | 系统提示 | 角色设定 + 内嵌 EGG_GUIDE.md 全文 + egg.d.ts 全文 |
 | 模型 | 用户自配（OpenAI 兼容 baseURL，如 DeepSeek）或托管通道 |
-| 预算 | 60 回合 / 300k tokens / 15 分钟；自检迭代上限 3 轮 |
+| 预算 | 每次运行 60 回合、累计输出 300,000 tokens 和 15 分钟 |
 
 `finish` 是唯一出口：触发 validate + test 双重验收，通过即出蛋，不通过把问题清单作为工具结果喂回，`请修复以上问题后再次 finish`。
 
@@ -73,14 +73,14 @@ template/
 
 零 console 错误、零越权调用、截图非空白（空白检测：无文本且节点数 < 3）。
 
-> 注：D2 原案的"智能体看截图视觉自查"依赖多模态模型，当前 fcDriver 面向纯文本 OpenAI 兼容接口，视觉自查降级为空白检测 + 截图存档；接入多模态模型后可恢复。
+> 注：D2 原案的"智能体看截图视觉自查"依赖多模态模型，当前模型通道 面向纯文本 OpenAI 兼容接口，视觉自查降级为空白检测 + 截图存档；接入多模态模型后可恢复。
 
 ## 5. 许愿升级（已实现，同管线四处不同）
 
 1. **输入**：现有蛋代码复制入舱（`data/` 不进舱，真实数据不给智能体碰）+ 原始 `wish` + 本次升级愿望；舱内蛋用临时 eggId，出舱时管线写回真身（保护字段原则不破例）
 2. **前置**：升级前自动整蛋备份（含数据）到 `backups/<eggId>/<时间戳>/`，每蛋保留最近 5 份；收藏柜蛋卡片提供「还原」回滚入口
-3. **验收追加**：驱动自检走"全新安装"路径；出舱前管线再把**真实数据的副本**放进舱试跑一次，旧数据带不动就不准出蛋
-4. **换装**：代码整体替换、`data/` 原地不动；换装半途出错自动从备份还原，蛋不会处于半新半旧状态
+3. **验收追加**。先验收全新安装，再将原数据直接复制到临时试跑目录。数据副本不写入草稿。
+4. **换装**。入柜前再次核对原版本，用最新的用户数据和新代码准备候选目录。切换失败时尝试移回原目录。主动回滚会同时恢复历史代码和历史数据。[升级与回滚](desktop-runtime.md#升级与回滚)
 
 升级成功后 `version` 递增次版本号，`wish` 保持原始愿望，升级历史追加进 manifest 的 `upgrades` 数组（愿望/时间/模型）。
 

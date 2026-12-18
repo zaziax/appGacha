@@ -157,7 +157,7 @@ cd appGacha
 npm install
 ```
 
-Run `npm start` on Windows or `npm run start:mac` on macOS. Development requires Node.js 22.12+ and npm 10+; end users should use the packaged downloads above.
+Run `npm start` on Windows or `npm run start:mac` on macOS. Development requires Node.js 22.19+ and npm 10+; end users should use the packaged downloads above.
 
 | Read more | What you will find |
 |---|---|

@@ -9,7 +9,8 @@ import { getAiSettings } from './settings'
 import { appRoot, dataRoot } from './paths'
 import { copyDir } from './fsutil'
 import { testEgg } from './test'
-import { runFcDriver, DriverResult, ActivityType, IpcText, type BuildVerification } from './fcDriver'
+import { runBuildDriver } from './buildDriver'
+import type { DriverResult, ActivityType, IpcText, BuildVerification } from './buildSession'
 import { logLine } from './log'
 import { generateEggDoc } from './eggDoc'
 import { pruneBuildResources, verifyFinalArtifact } from './finalArtifact'
@@ -32,7 +33,7 @@ export interface GachaCheckpoint {
   upgrade?: { baseWish: string }
   realEggId?: string  // 升级时用：真实蛋 ID（舱内是临时 ID）
   baseManifestHash?: string
-  /** fcDriver 状态 */
+  /** 与调度器无关的构建状态 */
   messages: unknown[]
   turns: number
   rounds: number
@@ -149,14 +150,14 @@ export function sweepStaging(): void {
   }
 }
 
-// GachaDriver 接口位：目前唯一实现是 runFcDriver，日后可插拔替换
-type GachaDriver = typeof runFcDriver
+// 新建、升级和恢复使用同一入口，测试可注入独立驱动。
+type GachaDriver = typeof runBuildDriver
 
 export async function runGacha(
   wish: string,
   lang: 'zh' | 'en',
   onProgress: (p: GachaProgress) => void,
-  driver: GachaDriver = runFcDriver
+  driver: GachaDriver = runBuildDriver
 ): Promise<GachaResult> {
   if (isGachaBusy()) return { ok: false, error: { key: 'err.busy' } }
   if (typeof wish !== 'string' || wish.trim().length < 2) return { ok: false, error: { key: 'err.wishTooShort' } }
@@ -236,7 +237,7 @@ export async function runGacha(
 export async function resumeGacha(
   eggId: string,
   onProgress: (p: GachaProgress) => void,
-  driver: GachaDriver = runFcDriver
+  driver: GachaDriver = runBuildDriver
 ): Promise<GachaResult> {
   const cp = loadCheckpoint(eggId)
   if (!cp) return { ok: false, error: 'no checkpoint found' }
@@ -310,7 +311,7 @@ export async function runUpgrade(
   wish: string,
   lang: 'zh' | 'en',
   onProgress: (p: GachaProgress) => void,
-  driver: GachaDriver = runFcDriver
+  driver: GachaDriver = runBuildDriver
 ): Promise<GachaResult> {
   if (isGachaBusy()) return { ok: false, error: { key: 'err.busy' } }
   if (typeof wish !== 'string' || wish.trim().length < 2) return { ok: false, error: { key: 'err.wishTooShort' } }
@@ -366,6 +367,7 @@ export async function runUpgrade(
     // Rebuild from the actual staging tree, including newly supplied host resources.
     const eggDoc = generateEggDoc(stagingDir)
     logLine('[pipeline] runUpgrade eggDoc:', { eggId, bytes: eggDoc.length })
+    let latestMetrics: GachaProgress['metrics']
     const result = await driver({
       wish: upgradeWish,
       stagingDir,
@@ -375,8 +377,9 @@ export async function runUpgrade(
       upgrade: { baseWish: egg.manifest.wish ?? '（未留档）' },
       eggDoc,
       signal,
-      onStage: (stage, detail) => onProgress({ stage: stage === 'clack' ? 'clack' : 'crank', detail }),
-      onActivity: (type, text, id) => onProgress({ stage: 'crank', activity: { type, text, id } }),
+      onStage: (stage, detail) => onProgress({ stage: stage === 'clack' ? 'clack' : 'crank', detail, metrics: latestMetrics }),
+      onActivity: (type, text, id) => onProgress({ stage: 'crank', activity: { type, text, id }, metrics: latestMetrics }),
+      onMetrics: m => { latestMetrics = m },
       onCheckpoint: (state) => {
         saveCheckpoint(stagingDir, {
           eggId: tempId,

@@ -33,13 +33,13 @@
 
 - **验证机制** — 静态检查与隔离运行检查覆盖结构、启动和已提交的交互场景，资源裁剪后还会重新验证实际交付目录。检查通过不是全部业务正确性的保证。详见[生成质量设计](generation-quality.md)。
 
-- **自研机芯** — 内置生成使用 `fcDriver` 完成计划、实时索引读取、搜索、写入、哈希校验编辑、检查与收尾，支持流式输出、上下文压缩、断点与有限截断恢复。当前单次运行护栏为 60 轮、累计输出 300,000 tokens 和 15 分钟；输入 tokens 不计入这项输出护栏。计费与恢复边界详见[生成质量设计](generation-quality.md)。
+- **内置构建** 使用 Pi Agent Core 调度工具，AppGacha 负责模型请求、文件读写、依赖构建、断点和验收。单次运行上限为 60 轮、累计输出 300,000 tokens 和 15 分钟。执行 `npm run test:pi` 可通过本机模拟服务测试两条模型通道。详见[生成与修复质量](generation-quality.md)。
 
 ## 快速开始
 
 ### 前置要求
 
-- **Node.js** ≥ 22.12
+- **Node.js** ≥ 22.19
 - **npm** ≥ 10
 - **Windows 10/11 x64** 或 **Apple 芯片 macOS**
 
@@ -49,7 +49,7 @@
 git clone https://github.com/zaziax/appGacha.git
 cd appGacha
 npm install
-npm start              # 完整构建（tsc + vite）→ 启动 Electron（Windows）
+npm start              # 完整构建（tsc + Pi + vite）→ 启动 Electron（Windows）
 npm run start:mac      # macOS
 ```
 
@@ -118,7 +118,7 @@ npm run dist:mac       # 本地签名 + 公证的 DMG/ZIP（Apple 芯片 macOS�
 │                                                                  │
 │  ┌────────────────┐  ┌────────────────┐  ┌───────────────────┐  │
 │  │  扭蛋机芯       │  │  蛋管理器       │  │  账户              │  │
-│  │  fcDriver       │  │  安装          │  │  Google OAuth     │  │
+│  │  Pi Agent Core  │  │  安装          │  │  Google OAuth     │  │
 │  │  validate_egg   │  │  导出/导入     │  │  邮箱验证码登录    │  │
 │  │  test_egg       │  │  升级          │  │                    │  │
 │  │  pipeline       │  │  回滚          │  │                    │  │
@@ -161,7 +161,9 @@ appGacha/
 │   ├── main/                    # Electron 主进程
 │   │   ├── index.ts             #   入口、单实例锁、启动参数路由、退出同步
 │   │   ├── pipeline.ts          #   扭蛋管线（投币→旋钮→咔咔→咔哒）
-│   │   ├── fcDriver.ts          #   自研 function calling 循环（工作区工具 + SSE + 上下文压缩）
+│   │   ├── buildSession.ts      #   宿主工具、预算、上下文和验收
+│   │   ├── piDriver.ts          #   Pi Agent Core 调度
+│   │   ├── fcDriver.ts          #   兼容驱动
 │   │   ├── validate.ts          #   静态验收（schema、禁用 API、emoji、外部 URL、CSP、JS 语法）
 │   │   ├── test.ts              #   运行时测试（离屏 + 截图 + console 收集）
 │   │   ├── aiChannel.ts         #   托管 AI + BYOK 通道（safeStorage 加密凭据）

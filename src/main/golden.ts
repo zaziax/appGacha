@@ -7,7 +7,8 @@ import { validateEgg } from './validate'
 import { runGacha, GachaResult, GachaProgress } from './pipeline'
 import { getAiSettings } from './settings'
 import { cancelAllForEgg } from './schedule'
-import { DriverJob, DriverResult, runFcDriver } from './fcDriver'
+import { runBuildDriver } from './buildDriver'
+import type { DriverJob, DriverResult } from './buildSession'
 
 /**
  * 金标愿望集：产品能力矩阵的「最小覆盖抽样」。
@@ -56,6 +57,7 @@ export interface GoldenResult {
   /** generated=驱动失败；validated=结构校验失败；healthy=仅健康检查；probed=跑完语义探针；fail=出蛋失败 */
   stage: 'generated' | 'validated' | 'healthy' | 'probed' | 'fail'
   gacha?: GachaResult
+  build?: DriverResult['stats']
   validateIssues?: string[]
   consoleErrors?: string[]
   blank?: boolean
@@ -474,10 +476,10 @@ async function runEggProbe(egg: EggContext, w: GoldenWish, screenshotPath: strin
   const out: EggProbeOutcome = { consoleErrors: [], blank: false, crashed: false }
   egg.aiMock = true  // 试跑期蛋的运行时 AI 调用走 mock，不发真实请求、不烧 token
   const win = createEggWindow(egg, { show: false })
-  win.webContents.on('console-message', (_e, level, message) => {
-    if (level >= 3) out.consoleErrors.push(message)
+  win.webContents.on('console-message', ({ level, message }) => {
+    if (level === 'error') out.consoleErrors.push(message)
     // vendor 依赖加载失败的 warn 视同错误——静默降级不能骗过验收
-    else if (level === 2 && /vendor\/[\w.-]+/.test(message)) out.consoleErrors.push(`[依赖降级] ${message}`)
+    else if (level === 'warning' && /vendor\/[\w.-]+/.test(message)) out.consoleErrors.push(`[依赖降级] ${message}`)
   })
   win.webContents.on('render-process-gone', (_e, details) => {
     out.crashed = true
@@ -536,7 +538,11 @@ async function runGoldenWish(w: GoldenWish, driver: GoldenDriver): Promise<Golde
     console.log(`[golden] ${w.id} stage=${p.stage}${m}`)
   }
 
-  const gacha = await runGacha(w.wish, 'zh', onProgress, driver)
+  const gacha = await runGacha(w.wish, 'zh', onProgress, async job => {
+    const result = await driver(job)
+    res.build = result.stats
+    return result
+  })
   res.gacha = gacha
   if (!gacha.ok || !gacha.eggId) {
     res.stage = 'fail'
@@ -589,7 +595,7 @@ async function runGoldenWish(w: GoldenWish, driver: GoldenDriver): Promise<Golde
   return res
 }
 
-export async function runGolden(wishes: GoldenWish[], driver: GoldenDriver = runFcDriver): Promise<GoldenReport> {
+export async function runGolden(wishes: GoldenWish[], driver: GoldenDriver = runBuildDriver): Promise<GoldenReport> {
   const results: GoldenResult[] = []
   for (const w of wishes) {
     results.push(await runGoldenWish(w, driver))
@@ -652,6 +658,11 @@ function writeReport(report: GoldenReport): { md: string; json: string } {
     if (r.consoleErrors?.length) lines.push(`- 控制台错误：\n  - ${r.consoleErrors.join('\n  - ')}`)
     if (r.blank) lines.push('- 白屏：是')
     if (r.crashed) lines.push('- 渲染进程崩溃：是')
+    if (r.build) {
+      const b = r.build
+      lines.push(`- 构建驱动 ${b.driver} / 通道 ${b.channel} / 构建耗时 ${(b.durationMs / 1000).toFixed(1)}s / 工具返回 ${b.toolResults} 次，其中报错 ${b.toolErrors} 次`)
+      lines.push(`- ${b.requests} 次请求中 ${b.responsesWithUsage} 次返回用量，已报告输入 ${b.reportedInput}、输出 ${b.reportedOutput} tokens。本地输出预算消耗 ${b.outputBudgetUsed} tokens，含估算值，实际扣费以服务端为准。`)
+    }
     if (r.probe) {
       lines.push(`- 语义探针：${r.probe.pass ? '通过' : '未通过'}`)
       for (const c of r.probe.checks) lines.push(`  - ${c.pass ? '✅' : '❌'} ${c.name}${c.detail ? ' — ' + c.detail : ''}`)
@@ -666,6 +677,13 @@ function writeReport(report: GoldenReport): { md: string; json: string } {
   const json = path.join(dir, 'report.json')
   fs.writeFileSync(md, lines.join('\n'), 'utf-8')
   fs.writeFileSync(json, JSON.stringify(report, null, 2), 'utf-8')
+  // Preserve both sides of a controlled comparison. The fake driver should
+  // never overwrite the latest actual Pi or compatibility measurements.
+  const drivers = new Set(report.results.map(r => r.build?.driver).filter(Boolean))
+  if (drivers.size === 1) {
+    const [driver] = drivers
+    fs.copyFileSync(json, path.join(dir, 'report-' + driver + '.json'))
+  }
   console.log(`[golden] 报告已写入 ${md} / ${json}`)
   return { md, json }
 }

@@ -399,6 +399,7 @@
   },
   "feed": {
     "modelReasoning": "Model is analyzing (receiving response)…",
+    "dependencies": "Preparing backend code and dependencies…",
     "modelTools": "Model is generating operations…",
     "thinking": "Thinking",
     "listing": "Listing chamber files…",

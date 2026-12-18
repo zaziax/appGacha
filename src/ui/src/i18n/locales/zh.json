@@ -399,6 +399,7 @@
   },
   "feed": {
     "modelReasoning": "模型正在分析（持续接收响应）…",
+    "dependencies": "正在准备后台代码和依赖…",
     "modelTools": "模型正在生成操作内容…",
     "thinking": "思考中",
     "listing": "查看装配舱文件…",
