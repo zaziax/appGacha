@@ -1,3 +1,4 @@
+import { prepareBackend } from '../managed/project'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -113,7 +114,8 @@ export class McpDrafts {
     const d = this.get(owner, id, true), dir = this.source(d)
     const target = resolveWorkspacePath(dir, file, true)
     const relativeTarget = path.relative(fs.realpathSync(dir), target).replace(/\\/g, '/').toLowerCase()
-    if (file !== 'backend.cjs' && !/\.(?:html|css|js|mjs|json|svg)$/i.test(file)) throw new Error('Only HTML/CSS/JS/JSON/SVG source may be written')
+    const managed = /^backend-src\/.+\.(?:[cm]?[tj]s|json)$/.test(file)
+    if (!managed && file !== 'backend.cjs' && !/\.(?:html|css|js|mjs|json|svg)$/i.test(file)) throw new Error('Only frontend source, backend.cjs or backend-src JS/TS/JSON may be written')
     if (['build-report.json', 'icons-manifest.json'].includes(relativeTarget)) throw new Error('Protected host file')
     const exists = fs.existsSync(target)
     if (expected === 'new' ? exists : !/^[a-f0-9]{64}$/.test(expected) || !exists || createHash('sha256').update(fs.readFileSync(target)).digest('hex') !== expected) throw new Error('Stale file revision: read again (use expected_hash="new" only for a new file)')
@@ -170,7 +172,15 @@ export class McpDrafts {
     return this.start(owner, d, 'check', async job => {
       this.assertJob(job)
       d.scenarios = next; this.save(d); this.verified.delete(d.id); this.previews.delete(d.id)
-      const dir = this.source(d), identity = verificationIdentity(dir, d.scenarios)
+      const dir = this.source(d)
+      let backend
+      try { backend = await prepareBackend(dir, job.controller.signal) }
+      catch (error) {
+        this.assertJob(job)
+        return { ok: false, phase: 'dependencies', error: (error as NodeJS.ErrnoException).code ? 'Could not read or build backend project' : (error as Error).message, revision: d.revision }
+      }
+      this.assertJob(job)
+      const identity = verificationIdentity(dir, d.scenarios)
       if (!identity) throw new Error('Unable to fingerprint draft')
       const screenshot = path.join(this.root, d.id, 'preview.png')
       fs.rmSync(screenshot, { force: true })
@@ -179,7 +189,7 @@ export class McpDrafts {
       if (identity !== verificationIdentity(dir, d.scenarios)) throw new Error('Draft changed during verification; check again')
       if (fs.existsSync(screenshot)) this.previews.set(d.id, identity)
       if (result.ok) this.verified.set(d.id, identity)
-      return { ...result, revision: d.revision, external_services: 'mocked/not-verified', level: d.scenarios.length ? 'scenarios' : 'startup' }
+      return { ...result, ...(backend ? { backend } : {}), revision: d.revision, external_services: 'mocked/not-verified', level: d.scenarios.length ? 'scenarios' : 'startup' }
     })
   }
   preview(owner: string, id: unknown) {

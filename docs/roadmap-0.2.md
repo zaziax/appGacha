@@ -6,7 +6,7 @@
 
 ## 当前开发进展
 
-已落地[桌面运行时](desktop-runtime.md)、[本地 CLI 和 MCP](mcp.md)、自定义挂件验收和 [Airpost 示例](../examples/podcast/app)。macOS 开发测试覆盖 Node 24、SQLite、后台按会话授权、构建期依赖打包与离线音频。依赖由作者准备，运行端不会安装 npm 包。还需 Windows 实机验证、签名候选包的升级演练、作者侧依赖管理与内置 Agent 迁移。以下是最初的规划基线。
+已落地[桌面运行时](desktop-runtime.md)、[本地 CLI 和 MCP](mcp.md)、自定义挂件验收和 [Airpost 示例](../examples/podcast/app)。macOS 开发测试覆盖 Node 24、SQLite、后台按会话授权、构建期依赖打包与离线音频。作者侧支持多文件后台、公开 npm 依赖解析、锁文件和缓存，运行端不会安装 npm 包。还需 Windows 实机验证、签名候选包的升级演练与内置 Agent 迁移。以下是最初的规划基线。
 
 ## 从 0.1.3 出发
 

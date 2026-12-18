@@ -49,6 +49,8 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "@types/semver": "7.8.0",
+    "@types/tar-stream": "3.1.5",
     "@types/three": "^0.185.1",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
@@ -199,6 +201,9 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-i18next": "^17.0.11",
+    "resolve.exports": "2.0.4",
+    "semver": "7.8.5",
+    "tar-stream": "3.3.0",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   }

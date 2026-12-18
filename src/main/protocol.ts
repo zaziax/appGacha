@@ -1,3 +1,4 @@
+import { BACKEND_SOURCE } from '../shared/backend'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import type { Session, WebContents } from 'electron'
@@ -55,6 +56,7 @@ export function registerEggProtocol(ses: Session, context: EggContext): void {
       const root = await fs.realpath(egg.dir)
       const realPath = await fs.realpath(abs)
       if (!isInside(root, realPath)) return new Response('forbidden', { status: 403 })
+      if (path.relative(root, realPath).split(path.sep)[0].toLowerCase() === BACKEND_SOURCE) return new Response('forbidden', { status: 403 })
       if (path.extname(realPath).toLowerCase() === '.cjs' && egg.manifest.backend) return new Response('forbidden', { status: 403 })
       const mime = MIME[path.extname(abs).toLowerCase()] ?? 'application/octet-stream'
       if (mime.startsWith('audio/')) return await audioResponse(realPath, mime, request)

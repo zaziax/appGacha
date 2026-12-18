@@ -1,4 +1,4 @@
-import { BACKEND_ENTRY, BACKEND_MAX_BYTES } from '../shared/backend'
+import { BACKEND_ENTRY, BACKEND_MAX_BYTES, BACKEND_SOURCE, BACKEND_LOCK } from '../shared/backend'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -6,7 +6,7 @@ import { isPrivateProjectSegment } from './projectIndex'
 
 const PROTECTED = new Set(['base.css', 'icons.svg', 'widget.css', 'widget.js'])
 const MAX_BYTES = 500 * 1024
-const TEXT_EXT = new Set(['.js', '.cjs', '.mjs', '.html', '.css', '.json', '.md', '.txt', '.svg'])
+const TEXT_EXT = new Set(['.ts', '.mts', '.cts', '.js', '.cjs', '.mjs', '.html', '.css', '.json', '.md', '.txt', '.svg'])
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /** No shell, symlinks, private task state, or traversal. Imports have different semantics. */
@@ -17,6 +17,10 @@ export function resolveWorkspacePath(root: string, relative: string, write = fal
   if (parts.some(p => /[. ]$/.test(p) || /[<>"|?*]/.test(p) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p))) throw new Error('Invalid portable filename')
   const normalized = parts.join('/')
   if (write && (PROTECTED.has(normalized.toLowerCase()) || parts[0].toLowerCase() === 'vendor' || normalized.toLowerCase() === 'eggdoc.md')) throw new Error('Protected host file: read-only')
+  if (write && (normalized.toLowerCase() === BACKEND_LOCK ||
+      (normalized.toLowerCase() === BACKEND_ENTRY && fs.existsSync(path.join(root, BACKEND_SOURCE))))) {
+    throw new Error('Generated file. Edit backend-src and run a check instead.')
+  }
   const rootPath = fs.realpathSync(root)
   let target = rootPath
   for (const part of parts) {

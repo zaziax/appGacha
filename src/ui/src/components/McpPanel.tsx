@@ -39,7 +39,7 @@ export function McpPanel() {
         : 'Only connection-owned drafts are exposed—not existing apps, user data or API keys. Source, diagnostics and previews may reach your agent provider. Authorized connections can install verified new apps directly, without per-app confirmation.'}
       <p className="mt-2">{zh ? '连接仅限本机。请保持 AppGacha 运行。外部生成不扣平台积分；应用运行时调用 AI 仍使用你的 AppGacha 配置，可能产生费用。'
         : 'Local clients only. Keep AppGacha running. External generation uses no platform credits; live AI inside a capsule still uses your AppGacha configuration and may incur costs.'}</p>
-      <p className="mt-2">{zh ? 'CLI 凭据保存在本机，当前系统账户下的程序可使用。Node 后台在实际运行时单独授权，自动检查不会执行后台。' : 'The CLI saves credentials locally. Programs running under your account can use them. Node backends require separate approval at runtime and stay disabled during checks.'}</p>
+      <p className="mt-2">{zh ? 'CLI 凭据保存在本机，当前系统账户下的程序可使用。构建可从 npm 下载依赖。Node 后台需在运行时单独授权，自动检查不会执行后台。' : 'The CLI saves credentials locally. Programs running under your account can use them. Builds may download packages from npm. Node backends require separate approval at runtime and stay disabled during checks.'}</p>
     </div>
     <label className="flex items-center justify-between gap-3 font-bold">
       {zh ? '启用本地 CLI / MCP' : 'Enable local CLI / MCP'}

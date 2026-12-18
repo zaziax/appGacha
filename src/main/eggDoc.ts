@@ -20,6 +20,8 @@ export function generateEggDoc(dir: string, project: ProjectAnalysis = analyzePr
   const version = typeof manifest.version === 'string' ? manifest.version : '1.0.0'
   const upgrades = Array.isArray(manifest.upgrades) ? manifest.upgrades as unknown[] : []
   if (manifest.backend) lines.push('- 后台: backend.cjs（Node.js，需单独授权。预览不执行后台）')
+  const managed = project.files.some(file => file.startsWith('backend-src/'))
+  if (managed) lines.push('- 后台源码在 backend-src/。修改源码后运行检查重新构建，保留锁文件，不直接编辑 backend.cjs。')
   const windowCfg = manifest.window as Record<string, unknown> | undefined
   lines.push(`- **名称:** ${name}`)
   if (wish) lines.push(`- **愿望:** ${truncate(wish, 120)}`)
@@ -62,7 +64,7 @@ export function generateEggDoc(dir: string, project: ProjectAnalysis = analyzePr
   }
 
   // ─── 扫描代码文件 ───
-  const codeFiles = project.files.filter(file => !file.startsWith('vendor/') && /\.(?:m?js|cjs|css|html)$/i.test(file))
+  const codeFiles = project.files.filter(file => !file.startsWith('vendor/') && !(managed && file === 'backend.cjs') && /\.(?:[cm]?[jt]s|css|html)$/i.test(file))
   for (const rel of codeFiles) {
     const abs = path.join(dir, rel)
     let content: string
@@ -72,7 +74,7 @@ export function generateEggDoc(dir: string, project: ProjectAnalysis = analyzePr
     const lineCount = content.split('\n').length
 
     const ext = path.extname(rel).toLowerCase()
-    if (['.js', '.mjs', '.cjs'].includes(ext)) {
+    if (['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'].includes(ext)) {
       const section = scanJs(rel, content, lineCount, sizeKB, allImports)
       if (section) lines.push(...section, '')
     } else if (ext === '.css') {

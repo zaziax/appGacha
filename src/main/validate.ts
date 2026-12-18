@@ -1,4 +1,5 @@
-import { BACKEND_ENTRY, BACKEND_MAX_BYTES, isBackendSpec } from '../shared/backend'
+import { checkManagedOutput } from './managed/project'
+import { BACKEND_ENTRY, BACKEND_MAX_BYTES, BACKEND_SOURCE, isBackendSpec } from '../shared/backend'
 import fs from 'node:fs'
 import path from 'node:path'
 import { KNOWN_PERMISSIONS } from '../shared/types'
@@ -89,6 +90,9 @@ export function validateEgg(dir: string, project: ProjectAnalysis = analyzeProje
 
   if (!files.has('index.html')) add('index.html', '入口文件缺失')
 
+  try { checkManagedOutput(dir) }
+  catch (error) { add(BACKEND_SOURCE, (error as Error).message) }
+
   // Reuse the safe index: never follow symlinks or inspect data/checkpoints.
   let total = 0
   const scan = () => {
@@ -97,6 +101,7 @@ export function validateEgg(dir: string, project: ProjectAnalysis = analyzeProje
       const abs = path.join(dir, relPath)
       const size = fs.statSync(abs).size
       total += size
+      if (relPath.startsWith(BACKEND_SOURCE + '/')) continue
       if (relPath === BACKEND_ENTRY) {
         if (size > BACKEND_MAX_BYTES) add(relPath, 'Node 后台不能超过 2 MiB')
         continue

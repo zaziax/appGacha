@@ -21,7 +21,8 @@ index.html           ← 入口，<script type="module" src="app.js">
 app.js               ← 主模块（ES Module），可 import 其他模块
 src/                 ← 可选，复杂应用自行拆分（视图、工具、状态）
 style.css            ← 可按需拆分样式
-backend.cjs          ← 可选，已打包的 CommonJS 后台，最高 2 MiB
+backend-src/         ← 可选，多文件 JS/TS 后台工程。先读 backend 指南，在 package.json 中锁定直接依赖。检查时自动构建。
+backend.cjs          ← 有 backend-src/ 时由宿主生成。无源码工程时可手写自包含的 CommonJS 后台，最高 2 MiB
 icon.svg             ← 应用图标（必须创建，收藏柜展示用）
 base.css             ← 可选设计系统，保留原文件
 icons.svg            ← 宿主图标库（Lucide sprite），不要修改

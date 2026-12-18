@@ -1,3 +1,4 @@
+import { BACKEND_SOURCE } from '../shared/backend'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Transform } from 'node:stream'
@@ -55,7 +56,7 @@ function addDir(zipfile: yazl.ZipFile, baseDir: string, rel: string, includeData
     // ZIP 条目一律正斜杠（yazl 约定）
     const entryRel = rel ? `${rel}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
-      if (!includeData && rel === '' && entry.name === 'data') continue
+      if (!includeData && rel === '' && ['data', BACKEND_SOURCE].includes(entry.name.toLowerCase())) continue
       addDir(zipfile, baseDir, entryRel, includeData)
     } else if (entry.isFile()) {
       // 跳过 SQLite 瞬态文件（-shm/-wal），与 copyDir 保持一致：运行时被锁、且无迁移价值

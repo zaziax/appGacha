@@ -1,4 +1,6 @@
 /** One portable CommonJS artifact. The host never resolves an entry path from untrusted JSON. */
+export const BACKEND_SOURCE = 'backend-src'
+export const BACKEND_LOCK = BACKEND_SOURCE + '/appgacha.lock.json'
 export const BACKEND_ENTRY = 'backend.cjs'
 export const BACKEND_MAX_BYTES = 2 * 1024 * 1024
 export const RPC_MAX_BYTES = 1024 * 1024

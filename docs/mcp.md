@@ -14,7 +14,8 @@ appgacha create --name Radio --wish "A podcast inbox"
 appgacha files --draft-id ID
 appgacha read --draft-id ID --path manifest.json
 appgacha write --draft-id ID --path manifest.json --expected-hash SHA256 --content - < manifest.json
-appgacha bundle --entry ./src/server.ts --draft-id ID --expected-hash new
+appgacha write --draft-id ID --path backend-src/package.json --expected-hash new --content - < dependencies.json
+appgacha write --draft-id ID --path backend-src/index.ts --expected-hash new --content - < server.ts
 appgacha check --draft-id ID --scenarios - < scenarios.json
 appgacha preview --draft-id ID --output preview.png
 appgacha install --draft-id ID
@@ -22,7 +23,9 @@ appgacha install --draft-id ID
 
 上述示例使用 POSIX shell 的输入重定向。PowerShell 可改用 `Get-Content -Raw -Encoding utf8 .\manifest.json | & '启动器路径' write --draft-id ID --path manifest.json --expected-hash SHA256 --content -`。也可用 `--input -` 传入整个 JSON 参数对象。命令输出 JSON，失败时以非零状态退出。检查和安装默认等待任务完成，使用 `--async` 可先取 job_id。运行 `appgacha <命令> --help` 查看独立参数。
 
-`bundle` 在作者本地处理已有 JS 或 TS 工程和已安装的依赖，写入草稿的 backend.cjs。先在清单声明后台。更新已有文件时使用 read 返回的 sha256。只生成本地文件可使用 `bundle --entry ./src/server.ts --output backend.cjs`。这个本地命令无需连接宿主，现有 MCP 客户端可通过 write_file 提交相同产物。[桌面运行时与信任规则](desktop-runtime.md)
+在 manifest.json 声明 `"backend":{"entry":"backend.cjs"}`。上例的 dependencies.json 可以是 `{"dependencies":{"js-yaml":"5.3.0"}}`。源码工程模式下，`check` 或 MCP 的 `check_draft` 会自动解析并锁定依赖，编译和验收。首次构建需要访问公共 npm 仓库，包名会发送到 registry.npmjs.org。依赖构建失败时会返回 `phase: "dependencies"` 和可供修复的错误。成功时 `result.backend` 提供依赖版本、摘要和是否复用。原始工程随作者侧入柜保留，普通分享包不含源码目录。不要手动改写自动生成的文件。
+
+已有本地项目也可以选择预打包模式。`bundle` 在作者本地处理已有 JS 或 TS 工程和已安装的依赖，写入草稿的 backend.cjs。先在清单声明后台。更新已有文件时使用 read 返回的 sha256。只生成本地文件可使用 `bundle --entry ./src/server.ts --output backend.cjs`。这个本地命令无需连接宿主，现有 MCP 客户端可通过 write_file 提交相同产物。[桌面运行时与信任规则](desktop-runtime.md)
 
 CLI 启动器和凭据位于当前用户的 `mcp/cli/<id>/`。启动器路径可复制，token 文件须保密。同一系统账户下的程序有可能使用该授权。撤销后凭据失效并删除本地启动器。每次创建连接获得独立的草稿空间。
 

@@ -22,11 +22,14 @@ Array flags take JSON or - for stdin. Keep connection credentials private.
   appgacha create --name Piano --wish "A floating piano"
   appgacha read --draft-id ID --path app.js
   appgacha write --draft-id ID --path app.js --expected-hash SHA256 --content - < app.js
-  appgacha bundle --entry ./src/server.ts --draft-id ID --expected-hash new
+  appgacha write --draft-id ID --path backend-src/index.ts --expected-hash new --content - < server.ts
   appgacha check --draft-id ID --scenarios - < scenarios.json
   appgacha preview --draft-id ID --output preview.png
   appgacha install --draft-id ID
 
+For managed Node projects write backend-src/index.ts and backend-src/package.json
+with exact dependencies. Checks may fetch npm packages and generate backend.cjs.
+Alternatively, bundle --help describes local preinstalled dependencies.
 Use --expected-hash new only for new files. Check and install wait by default.
 Use --async to get a job_id immediately, then job --job-id ID or cancel --job-id ID.
 Installation adds a verified new capsule directly to the shelf. Check interaction

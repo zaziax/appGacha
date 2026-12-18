@@ -1,3 +1,4 @@
+import { BACKEND_SOURCE } from '../shared/backend'
 import { isBuiltin } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -162,7 +163,7 @@ export function analyzeProject(dir: string): ProjectAnalysis {
     if (target === '..' || target.startsWith('../') || path.posix.isAbsolute(target)) {
       issue(from, `引用越出项目目录: "${source}"`); return ref
     }
-    if (target.toLowerCase() === 'backend.cjs') {
+    if (target.toLowerCase() === 'backend.cjs' || target.toLowerCase().startsWith(BACKEND_SOURCE + '/')) {
       issue(from, 'Node 后台只能通过 egg.backend.call 调用')
       return ref
     }
@@ -314,6 +315,7 @@ export function analyzeProject(dir: string): ProjectAnalysis {
   }
   for (const file of result.files) {
     if (file.startsWith('vendor/')) continue
+    if (file.startsWith(BACKEND_SOURCE + '/')) continue
     if (file === 'backend.cjs') {
       const source = read(file)
       if (source !== undefined) {

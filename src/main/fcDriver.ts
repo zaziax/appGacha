@@ -1,3 +1,4 @@
+import { prepareBackend } from './managed/project'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getAiSettings } from './settings'
@@ -181,7 +182,7 @@ function buildUpgradeSystemPrompt(templateDir: string, lang: 'zh' | 'en'): strin
         '- **CSP 禁止内联 script**：所有 JS 放外部文件。内联 style 可用',
         '- 前端单文件 ≤500 KiB，backend.cjs ≤2 MiB，总代码 ≤5 MiB。',
         '- 常规权限按需在 manifest.permissions 中声明。后台只声明 backend 字段。',
-        '- 前端用 ES Module，后台用 CommonJS。',
+        '- 有 backend-src/ 时只修改其中的 JS/TS 源码，运行 check_egg 自动生成后台。依赖在 backend-src/package.json 的 dependencies 中声明精确版本，首次构建会访问 npm。',
         '- **数据备份**：修改前蛋已做全量备份（含 data/），放心改',
         '- widget.css 和 widget.js 可选。悬浮窗可自绘，保持边缘透明、内容完整、控件可达。',
       ].join('\n')
@@ -195,7 +196,7 @@ function buildUpgradeSystemPrompt(templateDir: string, lang: 'zh' | 'en'): strin
         '- **No inline <script> (CSP)**: all JS in external files. Inline style is OK',
         '- Frontend files up to 500 KiB, backend.cjs up to 2 MiB, authored code up to 5 MiB total.',
         '- Declare regular bridge permissions in manifest.permissions. Declare Node separately in manifest.backend.',
-        '- ES modules for the frontend and CommonJS for the backend.',
+        '- If backend-src/ exists, edit those JS/TS sources. check_egg builds backend.cjs and locks exact dependencies from backend-src/package.json using the public npm registry.',
         '- **Data safety**: a full backup (including data/) was made before this upgrade',
         '- Widget Shell is optional. Use a custom layout with transparent edges, unclipped content and reachable controls.',
       ].join('\n')
@@ -438,6 +439,13 @@ export async function runFcDriver(job: DriverJob): Promise<DriverResult> {
   const runCheck = async (allowReuse = false) => {
     assertRunning()
     const checkStartedAt = Date.now()
+    let backend
+    try { backend = await prepareBackend(job.stagingDir, signal) }
+    catch (error) {
+      assertRunning()
+      passedCheck = undefined
+      return { pass: false, report: JSON.stringify({ phase: 'dependencies', passed: false, error: (error as Error).message }) }
+    }
     const identity = verificationIdentity(job.stagingDir, scenarios)
     // Explicit checks stay fresh. Only finish may reuse a recent success in this
     // invocation; post-prune verification is always independent and fresh.
@@ -461,7 +469,7 @@ export async function runFcDriver(job: DriverJob): Promise<DriverResult> {
       pass = result.ok
       verification = { level: result.coverage?.scenarios === 'passed' && scenarios.length ? 'scenarios' : 'startup', scenariosPassed: result.scenarios?.filter(s => s.ok).length ?? 0 }
       report = JSON.stringify({
-        phase: 'runtime', passed: pass, coverage: result.coverage, environment: result.environment,
+        phase: 'runtime', passed: pass, backend, coverage: result.coverage, environment: result.environment,
         diagnostics: result.diagnostics, errors: result.consoleErrors, widgetIssues: result.widgetIssues,
         blank: result.blank, crashed: result.crashed, error: result.error,
         scenarios: result.scenarios, externalServices: 'AI uses a local mock; Node is disabled. Live AI, backend logic, network peers and OS dialogs are NOT verified.', note: scenarios.length
