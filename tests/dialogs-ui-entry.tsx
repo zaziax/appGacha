@@ -21,9 +21,19 @@ const key = (value: string, shiftKey = false) => document.activeElement?.dispatc
   let discarded = 0, openedSettings = 0, parentEscapes = 0
   let storageError = ''
   let failDiscard = false
-  const status = { enabled: true, running: true, connections: [], drafts: [{ id: 'draft-1', name: 'Focus timer', state: 'draft' }] }
+  const grants: boolean[] = []
+  const status = { enabled: true, running: true,
+    apps: [{ eggId: 'keys', name: 'Keys', version: '1.1.0' }],
+    connections: [{ id: 'client1', name: 'Test CLI', cli: true, appIds: [] as string[] }],
+    drafts: [{ id: 'draft-1', name: 'Focus timer', state: 'draft' }] }
   ;(window as any).shelf = {
     mcpStatus: async () => status, onMcpChanged: () => () => {},
+    mcpMaintenance: async (owner: string, eggId: string, allow: boolean) => {
+      assert(owner === 'client1' && eggId === 'keys', 'Wrong maintenance scope')
+      grants.push(allow)
+      status.connections[0].appIds = allow ? [eggId] : []
+      return { ...status }
+    },
     mcpDiscard: async (id: string) => { assert(id === 'draft-1', 'Wrong draft'); discarded++; if (failDiscard) throw new Error('Draft locked'); return { ...status, drafts: [] } },
     eggStorageStatus: async () => ({ error: storageError, available: !storageError }),
   }
@@ -36,6 +46,23 @@ const key = (value: string, shiftKey = false) => document.activeElement?.dispatc
   const passed: string[] = []
   await render(<McpPanel />)
   await wait()
+  const details = document.querySelector('details')
+  assert(details, 'Missing maintenance controls')
+  details.open = true
+  button('Allow access').click(); await wait()
+  const dialogText = document.querySelector('[role="alertdialog"]')?.textContent
+  assert(dialogText?.includes('Test CLI') && dialogText.includes('Keys') && dialogText.includes('Node'), 'Missing grant scope')
+  button('Cancel').click(); await wait()
+  assert(!grants.length, 'Cancelled approval granted access')
+  await i18n.changeLanguage('zh'); await wait()
+  button('允许维护').click(); await wait()
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(el => el.textContent === '允许维护')
+  assert(confirm, 'Missing Chinese grant dialog')
+  confirm.click(); await wait()
+  button('取消授权').click(); await wait()
+  assert(grants.join(',') === 'true,false', 'Unexpected maintenance changes')
+  await i18n.changeLanguage('en'); await wait()
+  passed.push('App maintenance confirmation and per-app revocation in English and Chinese')
   const trigger = button('Remove draft'); trigger.focus(); trigger.click(); await wait()
   assert(discarded === 0, 'Opening confirmation deleted draft')
   assert(document.querySelector('[data-appgacha-confirm]')?.parentElement === document.body, 'Dialog trapped inside Settings transform/scroll layer')

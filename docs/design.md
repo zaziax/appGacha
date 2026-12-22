@@ -55,7 +55,7 @@
 
 ### D2 最新修订（0.2 开发版）
 
-[Pi Agent Core](../src/main/piDriver.ts) 随应用构建，负责内置扭蛋的多轮调度与工具参数校验。AppGacha 负责模型请求、授权、文件访问、预算、续建与独立验收。旧驱动保留供[对照与回退](generation-quality.md)。下面的自研方案记录 0.1 阶段的选择。
+[Pi Agent Core](../src/main/piDriver.ts) 随应用构建，负责内置扭蛋的多轮调度与工具参数校验。AppGacha 负责模型请求、授权、文件访问、预算、续建与独立验收。两套驱动都从桌面应用或悬浮组件的运行边界出发，按需查询参考资料。作者决定布局、源码组织与操作顺序。旧驱动保留供[对照与回退](generation-quality.md)。下面的自研方案记录 0.1 阶段的选择。
 
 ### D2' 历史方案（0.1 自研 function calling 循环）
 

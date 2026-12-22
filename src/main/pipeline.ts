@@ -2,13 +2,15 @@ import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getEgg, loadManifest, registerEgg, type EggContext } from './eggs'
-import { installEggAtomically, upgradeEggAtomically } from './atomicEggInstall'
+import { installEggAtomically } from './atomicEggInstall'
+import { backupEgg, patchManifest, publishUpgrade, warnInstall } from './upgradeDelivery'
+export { hasBackup, restoreLatestBackup } from './upgradeDelivery'
 import { closeForReplacement } from './space'
 import { setTimeout as delay } from 'node:timers/promises'
 import { getAiSettings } from './settings'
 import { appRoot, dataRoot } from './paths'
 import { copyDir } from './fsutil'
-import { testEgg } from './test'
+import { templateFileFilter } from './authoringGuides'
 import { runBuildDriver } from './buildDriver'
 import type { DriverResult, ActivityType, IpcText, BuildVerification } from './buildSession'
 import { logLine } from './log'
@@ -41,6 +43,7 @@ export interface GachaCheckpoint {
   scenarios?: RuntimeScenario[]
   truncationRecoveries?: number
   outputLimit?: number
+  reasoningRecovery?: boolean
   /** 中断原因 */
   errorKey: string
   createdAt: string
@@ -175,9 +178,8 @@ export async function runGacha(
     onProgress({ stage: 'coin', detail: { key: 'pipe.coin' } })
     if (signal.aborted) return cancelledResult(onProgress, path.basename(stagingDir))
     fs.mkdirSync(stagingDir, { recursive: true })
-    copyDir(appRoot('template'), stagingDir)
-    fs.rmSync(path.join(stagingDir, 'EGG_GUIDE.md'), { force: true })
-    fs.rmSync(path.join(stagingDir, 'egg.d.ts'), { force: true })
+    const template = appRoot('template')
+    copyDir(template, stagingDir, templateFileFilter(template))
     writeManifestFields(stagingDir, { eggId, wish: wish.trim() })
 
     // ② 旋钮转动：驱动智能体制造
@@ -303,8 +305,6 @@ export async function resumeGacha(
   }
 }
 
-const MAX_BACKUPS_PER_EGG = 5
-
 // 许愿升级：备份 → 现有代码入舱（临时身份）→ 增量进化 → 迁移试跑 → 换装
 export async function runUpgrade(
   eggId: string,
@@ -353,7 +353,7 @@ export async function runUpgrade(
         else fs.copyFileSync(src, dst)
       }
     }
-    // 回补受保护的 widget shell：旧蛋升级成/继续升级 widget 时可迁移到统一骨架。
+    // 回补受保护的 widget shell：让旧蛋升级时也能按需使用辅助库。
     for (const file of ['widget.css', 'widget.js']) {
       const src = appRoot('template', file)
       const dst = path.join(stagingDir, file)
@@ -395,6 +395,7 @@ export async function runUpgrade(
           scenarios: state.scenarios,
           truncationRecoveries: state.truncationRecoveries,
           outputLimit: state.outputLimit,
+          reasoningRecovery: state.reasoningRecovery,
           errorKey: 'err.checkpointed'
         })
       }
@@ -437,8 +438,6 @@ function assertUpgradeTarget(egg: EggContext, baseManifestHash: string): void {
   }
 }
 
-const warnInstall = (message: string) => logLine('[pipeline]', message)
-
 // Both new and resumed upgrades run exactly the same probes and publication steps.
 async function finishUpgrade(
   egg: EggContext, baseManifestHash: string, stagingDir: string, wish: string, result: DriverResult,
@@ -449,106 +448,27 @@ async function finishUpgrade(
   stripUnusedVendor(stagingDir)
   const verification = await verifyFinalArtifact(stagingDir, signal, result.scenarios)
 
-  await closeForReplacement(eggId)
-  signal.throwIfAborted()
-  assertUpgradeTarget(egg, baseManifestHash)
-  const dataDir = path.join(egg.dir, 'data')
-  if (fs.lstatSync(dataDir, { throwIfNoEntry: false })) {
-    onProgress({ stage: 'clack', detail: { key: 'pipe.migrate' } })
-    const probe = await testEgg(stagingDir, { signal, migrationDataDir: dataDir })
-    signal.throwIfAborted()
-    if (!probe.ok) {
-      const detail = probe.error ?? [probe.crashed ? '渲染进程崩溃' : '', probe.blank ? '页面空白' : '',
-        ...probe.consoleErrors, ...probe.widgetIssues].filter(Boolean).join('；')
-      const error: IpcText = { key: 'err.migrateFailed', params: { detail } }
-      const draftId = path.basename(stagingDir)
-      const pendingBuildId = fs.existsSync(checkpointPath(stagingDir)) ? draftId : undefined
-      if (!pendingBuildId) archiveFailure(stagingDir, draftId, wish, { ...result, ok: false, error })
-      onProgress({ stage: 'fail', detail: error })
-      return { ok: false, error, pendingBuildId }
-    }
-
-    // The user might have reopened the old version while the probe ran.
-    await closeForReplacement(eggId)
-    signal.throwIfAborted()
-    assertUpgradeTarget(egg, baseManifestHash)
+  const published = await publishUpgrade(egg, stagingDir, {
+    signal, wish, model: getAiSettings()?.model ?? 'unknown', pipelineVersion: PIPELINE_VERSION,
+    guard: () => assertUpgradeTarget(egg, baseManifestHash),
+    onMigration: () => onProgress({ stage: 'clack', detail: { key: 'pipe.migrate' } }),
+  })
+  if (!published.ok) {
+    const error: IpcText = { key: 'err.migrateFailed', params: { detail: published.detail } }
+    const draftId = path.basename(stagingDir)
+    const pendingBuildId = fs.existsSync(checkpointPath(stagingDir)) ? draftId : undefined
+    if (!pendingBuildId) archiveFailure(stagingDir, draftId, wish, { ...result, ok: false, error })
+    onProgress({ stage: 'fail', detail: error })
+    return { ok: false, error, pendingBuildId }
   }
-
-  const model = getAiSettings()?.model ?? 'unknown'
-  egg.manifest = upgradeEggAtomically(stagingDir, egg.dir, candidate => {
-    patchManifest(candidate, m => {
-      m.eggId = eggId
-      m.wish = egg.manifest.wish ?? wish
-      m.hostApiVersion = '1'
-      m.version = bumpMinor(String(egg.manifest.version ?? '1.0.0'))
-      m.createdBy = { model, pipelineVersion: PIPELINE_VERSION }
-      m.upgrades = [...(egg.manifest.upgrades ?? []), { wish, at: new Date().toISOString(), model }]
-    })
-    return loadManifest(candidate)
-  }, warnInstall)
   // Cleanup errors must never undo or misreport an already published upgrade.
   try {
     fs.rmSync(checkpointPath(stagingDir), { force: true })
     fs.rmSync(stagingDir, { recursive: true, force: true, maxRetries: 3 })
   } catch (e) { warnInstall('Upgrade draft cleanup failed: ' + (e as Error).message) }
-  try {
-    fs.writeFileSync(path.join(egg.dir, 'EGGDOC.md'), generateEggDoc(egg.dir), 'utf-8')
-  } catch (e) { warnInstall('Upgrade EGGDOC failed: ' + (e as Error).message) }
   const name = egg.manifest.name
   onProgress({ stage: 'pop', detail: { key: 'pipe.popUpgraded', params: { name } } })
   return { ok: true, verification, eggId, name, icon: readIconSvg(egg.dir) }
-}
-
-function backupsDir(eggId: string): string {
-  if (!eggId || /[\\/:\0]/.test(eggId) || /[. ]$/.test(eggId)) throw new Error('Invalid backup ID')
-  return dataRoot('backups', eggId)
-}
-
-function backupNames(dir: string): string[] {
-  if (!fs.existsSync(dir)) return []
-  // Never treat a temporary install, a failed rollback or an unrelated file as a snapshot.
-  return fs.readdirSync(dir, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(entry.name))
-    .map(entry => entry.name).sort()
-}
-
-export function hasBackup(eggId: string): boolean {
-  try { return backupNames(backupsDir(eggId)).length > 0 }
-  catch { return false }
-}
-
-function backupEgg(eggId: string, eggDir: string): void {
-  const dir = backupsDir(eggId)
-  fs.mkdirSync(dir, { recursive: true })
-  const dest = path.join(dir, new Date().toISOString().replace(/[:.]/g, '-'))
-  installEggAtomically(eggDir, dest, false, warnInstall)
-  for (const old of backupNames(dir).slice(0, -MAX_BACKUPS_PER_EGG)) {
-    fs.rmSync(path.join(dir, old), { recursive: true, force: true })
-  }
-}
-
-// Explicit rollback restores the entire snapshot, including its historical data.
-export function restoreLatestBackup(eggId: string, eggDir: string): string {
-  const dir = backupsDir(eggId)
-  const latest = backupNames(dir).at(-1)
-  if (!latest) throw new Error('没有可用的备份')
-  const src = path.join(dir, latest)
-  const manifest = loadManifest(src)
-  if (manifest.eggId !== eggId || getEgg(eggId)?.dir !== eggDir) throw new Error('Backup application ID mismatch')
-  installEggAtomically(src, eggDir, true, warnInstall)
-  return manifest.name
-}
-
-function bumpMinor(v: string): string {
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v)
-  return m ? `${m[1]}.${Number(m[2]) + 1}.0` : '1.1.0'
-}
-
-function patchManifest(dir: string, mutate: (m: Record<string, unknown>) => void): void {
-  const file = path.join(dir, 'manifest.json')
-  const m = JSON.parse(fs.readFileSync(file, 'utf-8'))
-  mutate(m)
-  fs.writeFileSync(file, JSON.stringify(m, null, 2), 'utf-8')
 }
 
 async function runDriverSafely(
@@ -590,6 +510,7 @@ async function runDriverSafely(
         scenarios: state.scenarios,
         truncationRecoveries: state.truncationRecoveries,
         outputLimit: state.outputLimit,
+        reasoningRecovery: state.reasoningRecovery,
         errorKey: 'err.checkpointed'
       })
     },
@@ -600,7 +521,8 @@ async function runDriverSafely(
       totalTokens: resume.totalTokens,
       scenarios: resume.scenarios,
       truncationRecoveries: resume.truncationRecoveries,
-      outputLimit: resume.outputLimit
+      outputLimit: resume.outputLimit,
+      reasoningRecovery: resume.reasoningRecovery
     } : undefined
   })
 }

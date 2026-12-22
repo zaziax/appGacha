@@ -272,7 +272,7 @@ function injectTitleBar(): void {
       :root { --titlebar-h: 38px; }   /* 标题栏高度，供沉浸式布局避开：calc(var(--titlebar-h) + …) */
       #__egg_titlebar {
         position: fixed; top: 0; left: 0; right: 0; z-index: 2147483646;
-        height: 38px; display: flex; align-items: center; justify-content: space-between;
+        box-sizing: border-box; height: var(--titlebar-h); display: flex; align-items: center; justify-content: space-between;
         padding: 0 8px;
         background: var(--card, #fff);
         border-bottom: 1px solid var(--border, #e8e4dc);

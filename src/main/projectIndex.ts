@@ -1,8 +1,11 @@
+import { isPrivateProjectSegment } from '../shared/submission'
 import { BACKEND_SOURCE } from '../shared/backend'
 import { isBuiltin } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parse } from 'acorn'
+
+export { isPrivateProjectSegment }
 
 export interface ProjectIssue { file: string; message: string }
 export interface ProjectReference {
@@ -23,12 +26,6 @@ export interface ProjectAnalysis {
   modules: Record<string, { exports: string[] }>
 }
 
-const PRIVATE_DIRS = new Set(['data', 'backups', 'node_modules'])
-const PRIVATE_FILES = /^(?:checkpoint(?:[.-].*)?\.json|build-report\.json|credentials\.json|secrets(?:\..*)?)$/i
-/** Shared with source read/search/write tools so index omissions cannot be bypassed by direct paths. */
-export function isPrivateProjectSegment(name: string): boolean {
-  return name.startsWith('.') || PRIVATE_DIRS.has(name.toLowerCase()) || PRIVATE_FILES.test(name)
-}
 const JS_FILE = /\.(?:mjs|cjs|js)$/i
 const MAX_PARSE_BYTES = 16 * 1024 * 1024
 const MAX_FILES = 20_000

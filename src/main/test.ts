@@ -11,6 +11,8 @@ import { createRuntimeFixture, type RuntimeFixture } from './runtimeFixture'
 
 export type VerificationStatus = 'passed' | 'failed' | 'not-run'
 export interface TestEggOptions {
+  /** Disposable author experiment. No migration data, check credit or retained scripts. */
+  probe?: { script: string; setup?: string }
   screenshotTo?: string
   /** Host-only source for migration probes of a closed capsule. */
   migrationDataDir?: string
@@ -24,7 +26,18 @@ export interface TestResult {
   widgetIssues: string[]
   blank: boolean
   crashed: boolean
+  probe?: unknown
   screenshotPath?: string
+  /** CSS pixels on first render, prior to any scenario. Informational even for scrollable apps. */
+  initialLayout?: {
+    viewportWidth: number
+    viewportHeight: number
+    titleBarHeight: number
+    overflowX: number
+    overflowY: number
+    controls: number
+    controlsOutsideViewport: number
+  }
   error?: string
   diagnostics: RuntimeDiagnostic[]
   coverage: { resources: VerificationStatus; startup: VerificationStatus; nonBlank: VerificationStatus; widgetGeometry: VerificationStatus; scenarios: VerificationStatus }
@@ -47,6 +60,11 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
   let fixture: RuntimeFixture | undefined
   try {
     if (opts?.signal?.aborted) throw abortReason(opts.signal)
+    if (opts?.probe) {
+      const { script, setup = '' } = opts.probe
+      if (opts.migrationDataDir || opts.scenarios?.length || opts.screenshotTo) throw new Error('Experiments must run separately from verification')
+      if (!script.trim() || script.length + setup.length > 24000) throw new Error('Expected an experiment of 1–24000 characters')
+    }
     validateRuntimeScenarios(opts?.scenarios ?? [])
     const manifest = loadManifest(dir)
     const existing = getEgg(manifest.eggId)
@@ -54,7 +72,7 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
       throw new Error(`eggId 与已注册的蛋冲突: ${manifest.eggId}`)
     }
     if (existing && isEggActive(manifest.eggId)) throw new Error('Cannot snapshot an egg while another window or Space view is using it')
-    fixture = createRuntimeFixture(dir, opts?.signal, opts?.migrationDataDir)
+    fixture = createRuntimeFixture(dir, opts?.signal, opts?.migrationDataDir, !!opts?.probe)
     ctx = registerTestEgg(fixture.dir)
     ephemeralRegistered = true
   } catch (e) {
@@ -111,6 +129,15 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
     // a host-written inert document, never the generated entrypoint, before CDP setup.
     await abortable(win.loadURL(`egg://${runtimeOrigin}/${fixture!.bootstrapFile}`), signal)
     disposeMonitor = await installRuntimeMonitor(contents, evidence, signal)
+    if (opts?.probe) {
+      contents.setAudioMuted(true)
+      if (opts.probe.setup) {
+        // Only the disposable app's renderer world. No bindings in the observer or main process.
+        await abortable(contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
+          source: 'if (window === window.top) { (() => {\n' + opts.probe.setup + '\n})() }',
+        }), signal)
+      }
+    }
     let loadTimer: ReturnType<typeof setTimeout> | undefined
     try {
       loadTimer = setTimeout(() => controller.abort(new Error('Runtime page load timed out (15s)')), 15_000)
@@ -125,9 +152,28 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
     const view = await evaluate(`(() => {
       const body = document.body?.cloneNode(true);
       body?.querySelectorAll('#__egg_titlebar, #__egg_confirm, script, style').forEach(node => node.remove());
+      const root = document.scrollingElement || document.documentElement;
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = document.documentElement.clientHeight;
+      const titleBarHeight = document.querySelector('#__egg_titlebar')?.getBoundingClientRect().height ?? 0;
+      let controls = 0, controlsOutsideViewport = 0;
+      for (const el of document.querySelectorAll('button,input,textarea,select,a[href],[role="button"],[role="menuitem"]')) {
+        if (el.closest('#__egg_titlebar, #__egg_confirm') || !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        controls++;
+        if (rect.left < 0 || rect.top < titleBarHeight || rect.right > viewportWidth || rect.bottom > viewportHeight) controlsOutsideViewport++;
+      }
       return { textLen:(body?.textContent ?? '').trim().length, nodeCount:body?.querySelectorAll('*').length ?? 0,
-        graphic: !!body?.querySelector('canvas,svg,img,video') };
+        graphic: !!body?.querySelector('canvas,svg,img,video'),
+        initialLayout: { viewportWidth, viewportHeight, titleBarHeight, controls, controlsOutsideViewport,
+          overflowX: Math.max(0, root.scrollWidth - viewportWidth), overflowY: Math.max(0, root.scrollHeight - viewportHeight) } };
     })()`)
+    if (view.initialLayout) {
+      const { viewportWidth, viewportHeight, titleBarHeight, controls, controlsOutsideViewport, overflowX, overflowY } = view.initialLayout
+      const layout = { viewportWidth, viewportHeight, titleBarHeight, controls, controlsOutsideViewport, overflowX, overflowY }
+      if (Object.values(layout).every(Number.isFinite)) result.initialLayout = layout
+    }
     result.blank = view.textLen === 0 && view.nodeCount < 3 && !view.graphic && ctx.manifest.window?.type !== 'widget'
     // Inspect rendered controls, including script-created labels and CSS icons. User content
     // and emoji selection controls are valid. Never scan arbitrary source or user data.
@@ -230,6 +276,18 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
       result.coverage.widgetGeometry = result.widgetIssues.length ? 'failed' : 'passed'
     }
 
+    if (opts?.probe) {
+      const script = opts.probe.script
+      const raw: unknown = await evaluate(`(async () => {
+        const result = await (async () => {\n${script}\n})()
+        const json = JSON.stringify(result ?? null)
+        if (json.length > 12000) throw new Error('Probe result too large. Return smaller JSON.')
+        return json
+      })()`)
+      if (typeof raw !== 'string' || raw.length > 12000) throw new Error('Expected a small JSON probe result')
+      result.probe = JSON.parse(raw)
+    }
+
     if (opts?.scenarios?.length && evidence.items.length === 0 && !result.blank && !result.widgetIssues.length) {
       result.scenarios = await runRuntimeScenarios(opts.scenarios, evaluate, signal)
       const failed = result.scenarios.find(scenario => !scenario.ok)
@@ -275,7 +333,7 @@ export async function testEgg(dir: string, opts?: TestEggOptions): Promise<TestR
 
     if (ctx.manifest.window?.type === 'widget') result.coverage.widgetGeometry = result.widgetIssues.length ? 'failed' : 'passed'
     if (signal.aborted) throw abortReason(signal)
-    result.ok = evidence.items.length === 0 && result.widgetIssues.length === 0 && !result.blank && !result.crashed
+    result.ok = !opts?.probe && evidence.items.length === 0 && result.widgetIssues.length === 0 && !result.blank && !result.crashed
   } catch (e) {
     result.error = (e as Error).message
     result.aborted = opts?.signal?.aborted === true

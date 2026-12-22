@@ -9,19 +9,31 @@ export const sourceLines = (text: string): number => text ? text.split(/\r\n|\r|
 /** Session-local cache identity. Include data and dependencies, never log their contents.
  * Only host-owned bookkeeping is excluded; links/large trees disable reuse safely. */
 export function verificationIdentity(dir: string, scenarios: RuntimeScenario[]): string | undefined {
+  return treeIdentity(dir, evidenceHash({ scenarios, platform: process.platform, versions: process.versions }), false)
+}
+
+/** Stable across process restarts. Session data and host reports never grant source access. */
+export function sourceRevision(dir: string): string | undefined {
+  return treeIdentity(dir, 'appgacha-source-v1', true)
+}
+
+function treeIdentity(dir: string, seed: string, sourceOnly: boolean): string | undefined {
   try {
-    const hash = createHash('sha256').update(evidenceHash({ scenarios, platform: process.platform, versions: process.versions }))
+    if (!fs.lstatSync(dir).isDirectory()) return
+    const hash = createHash('sha256').update(seed)
     let bytes = 0, files = 0
     const walk = (folder: string, prefix: string) => {
-      for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
         if (!prefix && ['checkpoint.json', '.checkpoint.tmp', '.last-check.png', 'build-report.json'].includes(entry.name)) continue
+        if (sourceOnly && ((!prefix && ['data', 'eggdoc.md'].includes(entry.name.toLowerCase())) || entry.name === '.DS_Store')) continue
         const relative = prefix + entry.name
         const target = path.join(folder, entry.name)
         if (entry.isSymbolicLink()) throw new Error('uncacheable-link')
         hash.update(JSON.stringify([relative, entry.isDirectory() ? 'directory' : 'file']))
         if (entry.isDirectory()) walk(target, relative + '/')
         else if (entry.isFile()) {
-          const size = fs.statSync(target).size
+          const { size, nlink } = fs.statSync(target)
+          if (sourceOnly && nlink !== 1) throw new Error('uncacheable-linked-source')
           bytes += size
           if (++files > 4096 || bytes > 64 * 1024 * 1024) throw new Error('uncacheable-size')
           hash.update(createHash('sha256').update(fs.readFileSync(target)).digest())
@@ -62,7 +74,6 @@ export function toolFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   if (/changed since read|stale/i.test(message)) return 'stale-file'
   if (/match exactly once|old_text/i.test(message)) return 'edit-match'
-  if (/set_plan/i.test(message)) return 'plan-required'
   if (/scenario/i.test(message)) return 'scenario-definition'
   if (/path|private|protected|symbolic|filename/i.test(message)) return 'workspace-path'
   if (/ENOENT/i.test(message)) return 'file-not-found'

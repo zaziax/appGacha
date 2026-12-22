@@ -1,3 +1,4 @@
+import { isPrivateProjectSegment } from '../shared/submission'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -6,7 +7,8 @@ import { randomUUID } from 'node:crypto'
 /** A private disposable copy, so a probe can never edit the source egg's data. */
 export interface RuntimeFixture { dir: string; bootstrapFile: string; dispose: () => Promise<void> }
 
-export function createRuntimeFixture(sourceDir: string, signal?: AbortSignal, migrationDataDir?: string): RuntimeFixture {
+export function createRuntimeFixture(sourceDir: string, signal?: AbortSignal, migrationDataDir?: string, sourceOnly = false): RuntimeFixture {
+  if (sourceOnly && migrationDataDir) throw new Error('Author experiments cannot take migration data')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'appgacha-runtime-fixture-'))
   const copy = (source: string, target: string) => {
     if (signal?.aborted) throw signal.reason ?? new Error('Runtime test cancelled')
@@ -14,6 +16,7 @@ export function createRuntimeFixture(sourceDir: string, signal?: AbortSignal, mi
     fs.mkdirSync(target, { recursive: true })
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
       if (signal?.aborted) throw signal.reason ?? new Error('Runtime test cancelled')
+      if (sourceOnly && isPrivateProjectSegment(entry.name)) continue
       if (migrationDataDir && source === sourceDir && entry.name.toLowerCase() === 'data') continue
       // Do not follow a link out of an egg when collecting a test fixture.
       if (entry.isSymbolicLink()) throw new Error(`Runtime test does not follow symbolic links: ${entry.name}`)

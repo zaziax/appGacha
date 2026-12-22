@@ -123,7 +123,7 @@ Capsules and their data stay local by default. Export them when you want to move
 
 </details>
 
-## Create capsules with your own agent
+## Create and maintain capsules with your own agent
 
 **Development builds** offer a local CLI and a compatible stdio MCP server. External agents write the app. AppGacha manages drafts, checks, previews and installation. The 0.1.3 release supports MCP.
 
@@ -133,7 +133,7 @@ Capsules and their data stay local by default. Export them when you want to move
 
 This path does not use AppGacha's built-in generation credits. External model/provider charges may apply, and AI features inside a finished capsule still use your AppGacha AI configuration.
 
-Connections are off by default. Protect their credentials. Tools can only access their own drafts. The optional [Node backend](docs/desktop-runtime.md) in development builds requires separate approval and can read and change files, access the internet and run programs as your OS user.
+Connections are off by default. Protect their credentials. Each connection can access its own drafts by default. In development builds, use **Authorized connections → App maintenance** to grant access to an individual app. That connection can then check out its code and apply verified updates directly. Updates preserve existing data, which the new code can access at runtime. The optional [Node backend](docs/desktop-runtime.md) in development builds requires separate approval and can read and change files, access the internet and run programs as your OS user.
 
 [Connection instructions, limitations and security boundaries →](docs/mcp.md)
 

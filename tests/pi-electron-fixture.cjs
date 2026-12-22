@@ -22,11 +22,12 @@ const scenario = value => ({ name: 'Tap the wooden fish', steps: [
   { action: 'click', selector: '#tap' },
   { action: 'assert', selector: '#count', property: 'text', equals: value }
 ] })
-const plan = ['set_plan', { summary: 'Build a tap counter', files: ['app.js'], outcomes: ['Tapping updates the counter'] }]
+const plan = ['set_plan', { summary: 'Build a tap counter', files: ['scene/counter.js'], outcomes: ['Tapping updates the counter'] }]
 const finish = ['finish', { summary: 'Counter verified' }]
 const requests = []
 const ids = new Set()
 let failure
+let golden = false
 
 // Local OpenAI-compatible SSE endpoint. Use real host routing and framing for both channels.
 const server = http.createServer(async (req, res) => {
@@ -41,7 +42,7 @@ const server = http.createServer(async (req, res) => {
     const index = requests.length
     requests.push(req.url)
     assert.equal(body.stream, true)
-    assert.equal(body.tools.length, 10)
+    if (!golden) assert.ok(['focus_context', 'probe_egg'].every(name => body.tools.some(t => t.function.name === name)))
     assert.ok(body.tools.every(t => !['bash', 'shell', 'exec'].includes(t.function.name)))
     assert.ok(body.messages.every(m => !('_tool' in m)))
     if (index < 2) {
@@ -59,21 +60,36 @@ const server = http.createServer(async (req, res) => {
     }
     let tools
     if (index === 0) {
-      tools = [plan,
+      assert.doesNotMatch(body.messages[0].content, /app-shell|declare const egg|base\.css/)
+      tools = [['read_guide', { topic: 'api' }],
         ['edit_file', { path: 'manifest.json', old_text: '未命名扭蛋', new_text: 'Wooden fish' }],
-        ['write_file', { path: 'index.html', content: '<!doctype html><html><body><button id="tap">Tap</button><p id="count">0</p><script src="app.js"></script></body></html>' }],
-        ['write_file', { path: 'app.js', content: "let n=0; document.querySelector('#tap').onclick=()=>{ document.querySelector('#count').textContent=String(++n) }" }],
+        ['write_file', { path: 'index.html', content: '<!doctype html><html><body><button id="tap">Tap</button><p id="count">0</p><script type="module" src="scene/counter.js"></script></body></html>' }],
+        ['write_file', { path: 'scene/counter.js', content: "let n=0; document.querySelector('#tap').onclick=()=>{ document.querySelector('#count').textContent=String(++n) }" }],
+        ['probe_egg', { setup: 'window.beforeEntry = !document.querySelector("#tap")', script: `
+          document.querySelector('#tap').click()
+          await new Promise(r=>setTimeout(r,25))
+          return [window.beforeEntry, document.querySelector('#count').textContent, typeof require, typeof process]
+        ` }],
         ['check_egg', { scenarios: [scenario('1')] }]]
+      if (golden) tools.splice(4, 1)
     } else if (index === 1) {
-      assert.equal(body.messages.filter(m => m.role === 'tool').length, 5)
+      assert.equal(body.messages.filter(m => m.role === 'tool').length, golden ? 5 : 6)
+      assert.ok(body.messages.some(m => m.role === 'tool' && m.content.includes('declare const egg')))
+      if (!golden) {
+        const probe = JSON.parse(body.messages.find(m => m.tool_call_id === 'call_0_4').content)
+        assert.equal(probe.verified, false)
+        assert.deepEqual(probe.probe, [true, '1', 'undefined', 'undefined'], JSON.stringify(probe))
+      }
+      const checked = body.messages.find(m => m.tool_call_id === (golden ? 'call_0_4' : 'call_0_5'))
+      assert.ok(JSON.parse(checked.content).initialLayout.viewportWidth > 0)
       tools = [finish]
     } else if (index === 2) {
-      tools = [plan, ['edit_file', { path: 'app.js', old_text: 'String(++n)', new_text: 'String(n+=2)' }]]
+      tools = [['edit_file', { path: 'scene/counter.js', old_text: 'String(++n)', new_text: 'String(n+=2)' }]]
     } else if (index === 3) {
       res.writeHead(402, { 'Content-Type': 'application/json' })
       return res.end('{"error":"not enough credits"}')
     } else if (index === 4) {
-      assert.ok(body.messages.some(m => m.role === 'tool' && m.tool_call_id === 'call_2_1'))
+      assert.ok(body.messages.some(m => m.role === 'tool' && m.tool_call_id === 'call_2_0'))
       tools = [plan, ['check_egg', { scenarios: [scenario('2')] }], finish]
     } else {
       throw new Error('Unexpected extra provider request')
@@ -112,7 +128,7 @@ app.whenReady().then(async () => {
   assert.ok(progress.some(e => e.metrics?.turn === 2))
   assert.ok(progress.some(e => e.activity?.type === 'write'))
   const egg = getEgg(first.eggId)
-  const source = () => fs.readFileSync(path.join(egg.dir, 'app.js'), 'utf8')
+  const source = () => fs.readFileSync(path.join(egg.dir, 'scene/counter.js'), 'utf8')
   assert.match(source(), /\+\+n/)
   console.log('PASS Pi direct channel: multi-file edits, real click, verification, progress and shelf installation')
 
@@ -137,6 +153,7 @@ app.whenReady().then(async () => {
   console.log('PASS Pi proxy channel: authenticated request IDs, HTTP 402 without replay, resume and verified upgrade')
 
   // Golden reports and probe screenshots must stay outside the developer workspace.
+  golden = true
   process.chdir(root)
   settings('settings.json', { ai: { baseURL: base + '/v1', model: 'direct-fixture', apiKeyPlain: 'direct-fixture' } })
   const { runGolden } = require('../dist/main/golden')

@@ -173,19 +173,101 @@ describe('strict completion stream', () => {
     expect(response.body?.locked).toBe(false)
   })
 
+  it('requests low effort only for native DeepSeek build recovery and keeps normal thinking enabled', async () => {
+    const direct = { kind: 'direct' as const, baseURL: 'https://api.deepseek.com/v1', model: 'deepseek-v4-flash', apiKey: 'test' }
+    const options = { purpose: 'app_build' as const, reasoningRecovery: true }
+    for (const [target, opts, expected] of [
+      [direct, options, 'low'],
+      [{ ...direct, baseURL: 'https://api.deepseek.com', model: 'deepseek-flash' }, options, 'low'],
+      [direct, { ...options, reasoningRecovery: false }, undefined],
+      [direct, { reasoningRecovery: true }, undefined],
+      [{ ...direct, baseURL: 'https://api.deepseek.com.example.com' }, options, undefined],
+      [{ ...direct, model: 'other' }, options, undefined],
+      [endpoint, options, undefined]
+    ] as const) {
+      respond(event(choice({ content: 'ok' }, 'stop')))
+      const result = await streamCompletion(target, [], tools, () => {}, undefined, opts)
+      const body = fetchMock.mock.calls.at(-1)![1]
+      expect(body.reasoning_effort).toBe(expected)
+      expect(body).not.toHaveProperty('thinking')
+      expect(result.diagnostics?.recoveryEffort).toBe(expected)
+    }
+  })
+
+  it('accepts many small events over the old 8M wire limit without losing tools or trailing usage', async () => {
+    const frame = event({ id: 'x'.repeat(240), ...choice({ reasoning_content: 'abc' }) })
+    const raw = frame.repeat(29088) + event(choice(callDelta('{}', true), 'tool_calls')) +
+      event({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 29090 } }) + 'data: [DONE]\n\n'
+    expect(raw.length).toBeGreaterThan(8_000_000)
+    respond(raw)
+    const result = await streamCompletion(endpoint, [], tools, () => {})
+    expect(result.diagnostics).toMatchObject({ receivedBytes: raw.length, eventCount: 29091,
+      reasoningChars: 87264, toolArgumentChars: 2, toolCalls: 1 })
+    expect(result.message.tool_calls).toHaveLength(1)
+    expect(result.usage?.completionTokens).toBe(29090)
+  })
+
+  it('counts wire bytes separately from text and tolerates split CRLF and multibyte characters', async () => {
+    const raw = event(choice({ content: '声' }, 'stop')).replaceAll('\n', '\r\n') + 'data: [DONE]\n\n'
+    respond(raw, true)
+    const result = await streamCompletion(endpoint, [], tools, () => {})
+    expect(result.diagnostics).toMatchObject({ receivedBytes: Buffer.byteLength(raw), eventCount: 2, outputChars: 1 })
+  })
+
+  it('separates invalid JSON from host limits without retaining payloads', async () => {
+    respond('data: PRIVATE_BAD_FRAME\n\n')
+    const error = await streamCompletion(endpoint, [], tools, () => {}).catch(e => e)
+    expect(error).toMatchObject({ code: 'malformed_event', diagnostics: { streamIssue: 'invalid_json', eventCount: 1 } })
+    expect(JSON.stringify(error)).not.toContain('PRIVATE_BAD_FRAME')
+  })
+
   it.each([
-    { id: '', name: 'write_file' },
-    { id: 'call_1', name: 'delete_everything' }
-  ])('rejects a missing id or an unknown tool name', async ({ id, name }) => {
+    ['event_chars', () => 'data: ' + 'x'.repeat(8_000_000)],
+    ['event_lines', () => 'data:\n'.repeat(16385)],
+    ['event_count', () => 'data: {}\n\n'.repeat(131073)],
+    ['output_chars', () => event(choice({ reasoning_content: 'x'.repeat(1_000_001) })).repeat(8)]
+  ] as const)('bounds %s and never executes a partial turn', async (streamIssue, raw) => {
+    const res = respond(event(choice(callDelta('{}', true))) + raw())
+    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({
+      code: 'stream_limit', diagnostics: { streamIssue }
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(res.body?.locked).toBe(false)
+  })
+
+  it('bounds discarded wire metadata even with no retained payload', async () => {
+    const comments = new TextEncoder().encode(':' + 'x'.repeat(1048573) + '\n\n')
+    const cancel = vi.fn()
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({
+      pull(c) { c.enqueue(comments) }, cancel
+    })))
+    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({
+      code: 'stream_limit', diagnostics: { streamIssue: 'wire_bytes', outputChars: 0, eventCount: 0 }
+    })
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('distinguishes invalid JSON without storing argument text in diagnostics', async () => {
+    respond(event(choice(callDelta('{"PRIVATE_INPUT":', true), 'tool_calls')))
+    const error = await streamCompletion(endpoint, [], tools, () => {}).catch(err => err)
+    expect(error).toMatchObject({ code: 'invalid_tool_call', diagnostics: { toolCallIssue: 'arguments_json' } })
+    expect(JSON.stringify(error)).not.toContain('PRIVATE_INPUT')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { id: '', name: 'write_file', issue: 'missing_id' },
+    { id: 'call_1', name: 'delete_everything', issue: 'unknown_tool' }
+  ])('rejects a missing id or an unknown tool name', async ({ id, name, issue }) => {
     respond(event(choice({ tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: '{}' } }] }, 'tool_calls')))
-    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({ code: 'invalid_tool_call' })
+    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({ code: 'invalid_tool_call', diagnostics: { toolCallIssue: issue } })
   })
 
   it('rejects duplicate IDs and incomplete sets of tool-call indices', async () => {
     respond(event(choice({ tool_calls: [0, 1].map(index => ({ index, id: 'duplicate', type: 'function', function: { name: 'write_file', arguments: '{}' } })) }, 'tool_calls')))
-    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({ code: 'invalid_tool_call' })
+    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({ code: 'invalid_tool_call', diagnostics: { toolCallIssue: 'duplicate_id' } })
     respond(event(choice({ tool_calls: [{ index: 2, id: 'call_2', type: 'function', function: { name: 'write_file', arguments: '{}' } }] }, 'tool_calls')))
-    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({ code: 'invalid_tool_call' })
+    await expect(streamCompletion(endpoint, [], tools, () => {})).rejects.toMatchObject({ code: 'invalid_tool_call', diagnostics: { toolCallIssue: 'index_gap' } })
   })
 
   it('does not leak raw error payloads into stream errors', async () => {

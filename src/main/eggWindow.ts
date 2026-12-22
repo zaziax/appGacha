@@ -90,7 +90,9 @@ export function getOpenWindowEggIds(): string[] {
   })
 }
 
-export function createEggWindow(egg: EggContext, opts?: { show?: boolean; deferLoad?: boolean; testMode?: boolean }): BrowserWindow {
+export function createEggWindow(egg: EggContext, opts?: { show?: boolean; deferLoad?: boolean; testMode?: boolean; previewTitle?: string }): BrowserWindow {
+  const previewTitle = opts?.previewTitle
+  if (previewTitle && !(opts?.testMode && egg.testMode && egg.ephemeral)) throw new Error('Preview requires an isolated test app')
   const partition = prepareEggSession(egg, opts?.testMode)
 
   // D11 窗口形态：manifest.window 声明 type/尺寸/置顶
@@ -106,28 +108,31 @@ export function createEggWindow(egg: EggContext, opts?: { show?: boolean; deferL
     height,
     ...restoredPosition,
     // macOS 标准窗用原生交通灯（widget 必须保持 frameless 透明）
-    frame: isMac && !isWidget ? true : false,
-    ...(isMac && !isWidget ? {
+    // Keep a native title and close button outside the authored content, even for widgets.
+    frame: !!previewTitle || (isMac && !isWidget),
+    useContentSize: !!previewTitle,
+    ...(isMac && !isWidget && !previewTitle ? {
       titleBarStyle: 'hidden' as const,
       trafficLightPosition: { x: 14, y: 11 },   // 38px preload-injected 标题栏垂直居中
     } : {}),
     // widget：透明无边框，蛋用 CSS 自绘形状；standard：保持现有不透明行为
-    transparent: isWidget,
+    transparent: isWidget && !previewTitle,
     // 显式初始化透明背景色，让 DWM 从窗口创建起就知道这是全透明窗
-    backgroundColor: isWidget ? '#00000000' : undefined,
+    backgroundColor: isWidget ? (previewTitle ? '#f4ebdf' : '#00000000') : undefined,
     // widget 关闭 thickFrame：Windows 上透明窗带 WS_THICKFRAME 会在失焦时被 DWM 画出幽灵标题栏
     thickFrame: !isWidget,
     // widget 再关 resizable/hasShadow：resizable:true 会让 Windows 保留 WS_THICKFRAME（边缘缩放边框），
     // 幽灵标题栏随之复现；透明窗的阴影是不跟随 CSS 形状的矩形轮廓，一并关闭
     resizable: !isWidget,
     hasShadow: !isWidget,
-    alwaysOnTop: spec.alwaysOnTop ?? false,
+    alwaysOnTop: previewTitle ? false : spec.alwaysOnTop ?? false,
     show: opts?.show ?? true,
-    title: isWidget ? '' : egg.manifest.name,
+    title: previewTitle ?? (isWidget ? '' : egg.manifest.name),
     autoHideMenuBar: true,
     webPreferences: {
       // R2 前提：沙箱三件套，preload 是主应用的，蛋无法替换
       sandbox: true,
+      disableDialogs: !!previewTitle,
       contextIsolation: true,
       nodeIntegration: false,
       preload: path.join(__dirname, '../preload/index.js'),
@@ -162,7 +167,7 @@ export function createEggWindow(egg: EggContext, opts?: { show?: boolean; deferL
 
   // widget 的 <title> 会经 page-title-updated 同步到原生窗口标题；幽灵标题栏（electron#47440）一旦复现就会把蛋名画出来。
   // 拦截后原生标题保持构造时的空串，失焦幽灵栏无内容可画。standard 窗保留同步（任务栏显示蛋名是期望行为）。
-  if (isWidget) {
+  if (isWidget || previewTitle) {
     win.on('page-title-updated', (event) => { event.preventDefault() })
     if (!opts?.testMode) bindWidgetPlacement(win, egg.eggId)
   }
@@ -175,7 +180,7 @@ export function createEggWindow(egg: EggContext, opts?: { show?: boolean; deferL
   // Windows 已知 bug（electron#47440）：frame:false 透明窗失焦时 DWM 会补画矩形”幽灵标题栏”（显示窗口名）。
   // 多层加固：① 标题置空（无内容可显示）② backgroundColor 初始化显式透明
   // ③ blur 时重刷透明背景 + invalidate 强制重绘 ④ show 时补设一遍
-  if (isWidget && process.platform === 'win32') {
+  if (isWidget && !previewTitle && process.platform === 'win32') {
     win.on('show', () => { if (!win.isDestroyed()) win.setBackgroundColor('#00000000') })
     win.on('blur', () => {
       if (win.isDestroyed()) return

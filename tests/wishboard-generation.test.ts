@@ -47,6 +47,15 @@ describe('Wishboard generation output limit recovery', () => {
     expect(mocked.stream.mock.calls[1][1].at(-1).content).toContain('8192')
   })
 
+  it('keeps the original budget and stops after a repeated reasoning-only cutoff', async () => {
+    const error = truncated()
+    error.diagnostics!.contentChars = 0
+    mocked.stream.mockRejectedValue(error)
+    await expect(generateBoardModule(document, cell, cell.wish, 'zh', new AbortController().signal, vi.fn()))
+      .rejects.toThrow('wishboard.outputLimit')
+    expect(mocked.stream.mock.calls.map(call => call[5].maxOutputTokens)).toEqual([16384, 16384])
+  })
+
   it('stops after bounded recovery and returns a translatable error', async () => {
     const check = vi.fn()
     mocked.stream.mockImplementation(async () => { throw truncated() })

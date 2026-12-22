@@ -31,12 +31,13 @@
 
 ```
 template/
-├── manifest.json      ← eggId/hostApiVersion/createdBy 由管线写入，智能体只填 name/permissions
-├── index.html         ← 骨架 + 引用 base.css
-├── base.css           ← 统一的基础视觉（所有蛋有家族相似性）
-├── style.css/app.js   ← 智能体的主要填空区
-├── egg.d.ts           ← bridge API 完整类型声明（喂规范的最佳载体，入舱前删除）
-└── EGG_GUIDE.md       ← 智能体必读：能力清单、免费赠品(Web Speech等)、禁令、范例（入舱前删除）
+├── manifest.json      ← 宿主写入身份和愿望，作者填写应用名、权限及所需窗口与后台
+├── index.html         ← 空白入口，作者自行挂载模块与样式
+├── base.css           ← 可选的组件样式
+├── style.css/app.js   ← 兼容已有编辑工具的占位文件
+├── egg.d.ts           ← read_guide api 可查宿主 API 声明
+├── guides/            ← 窗口、后台、库、局域网和验收专题
+└── EGG_GUIDE.md       ← read_guide overview 可查运行规则与主题索引
 ```
 
 `wish` 原文由管线写入 manifest，不经智能体之手（保证留档保真）；出蛋前管线再次复写 `eggId`/`wish`/`hostApiVersion`/`createdBy`，篡改无效。
@@ -47,7 +48,7 @@ template/
 |---|---|
 | 作用域 | `staging/<eggId>/`，所有工具路径守卫拒绝舱外访问 |
 | 工具 | `set_plan`、`list_files`、`search_files`、`read_file`、`write_file`、`edit_file`、`read_guide`、`search_icon`、`check_egg`、`finish` |
-| 系统提示 | 角色设定 + 内嵌 EGG_GUIDE.md 全文 + egg.d.ts 全文 |
+| 系统提示 | 桌面应用或悬浮组件的运行边界，计划可选，文档按需读取 |
 | 模型 | 用户自配（OpenAI 兼容 baseURL，如 DeepSeek）或托管通道 |
 | 预算 | 每次运行 60 回合、累计输出 300,000 tokens 和 15 分钟 |
 

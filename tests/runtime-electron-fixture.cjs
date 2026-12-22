@@ -49,6 +49,10 @@ app.whenReady().then(async () => {
       files: { 'helper.js': 'export const count = 7;' },
       scenarios: [{ name:'Absolute self import works', steps:[{ action:'assert', selector:'#count', property:'text', equals:'7' }] }]
     }, true],
+    ['overflow-feedback', "document.querySelector('#start').style.marginTop='1200px'", {}, true],
+    ['ambiguous', "document.querySelector('#start').insertAdjacentHTML('afterend','<button>Other</button>')", {
+      scenarios: [{ name: 'Ambiguous selection', steps: [{ action: 'assert', selector: 'button:not(#__egg_titlebar *)', property: 'text', equals: 'Start' }] }]
+    }, false, 'scenario'],
     ['dead-control', '', { scenarios }, false, 'scenario']
   ]
   for (const [name, script, options, shouldPass, diagnostic] of cases) {
@@ -60,6 +64,17 @@ app.whenReady().then(async () => {
     assert.equal(result.blank, false, `${name} must have visible static content`)
     if (diagnostic) assert.ok(result.diagnostics.some(item => new RegExp(`^(?:${diagnostic})$`).test(item.kind)), `${name}: diagnostic missing`)
     if (name === 'healthy') assert.equal(result.coverage.scenarios, 'passed')
+    if (name === 'overflow-feedback') {
+      assert.ok(result.initialLayout.overflowY > 0)
+      assert.equal(result.initialLayout.controlsOutsideViewport, 1)
+      assert.equal(result.initialLayout.titleBarHeight, 38)
+      assert.ok(Object.values(result.initialLayout).every(Number.isFinite))
+    }
+    if (name === 'ambiguous') {
+      assert.match(result.scenarios[0].error, /found 2/)
+      assert.equal(result.coverage.startup, 'passed')
+      assert.equal(result.coverage.scenarios, 'failed')
+    }
     assert.equal(BrowserWindow.getAllWindows().length, 0, `${name}: leaked a window`)
     assert.equal(await lastTestSession.protocol.isProtocolHandled('egg'), false, `${name}: retained test protocol handler`)
   }

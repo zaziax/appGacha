@@ -33,6 +33,22 @@ describe('isolated runtime data fixture', () => {
     expect(fs.existsSync(fixture.dir)).toBe(false)
   })
 
+  it('excludes private files, real storage and checkpoints from an author experiment', async () => {
+    const source = fs.mkdtempSync(path.join(os.tmpdir(), 'appgacha-author-test-'))
+    sources.push(source)
+    const files = ['data/state.json', 'backups/prior.js', 'checkpoint.json', '.last-check.png', 'ui/credentials.json', 'secrets.json']
+    for (const file of [...files, 'ui/main.js']) {
+      fs.mkdirSync(path.dirname(path.join(source, file)), { recursive: true })
+      fs.writeFileSync(path.join(source, file), 'fixture')
+    }
+    expect(() => createRuntimeFixture(source, undefined, path.join(source, 'data'), true)).toThrow(/migration/)
+    const experiment = createRuntimeFixture(source, undefined, undefined, true)
+    try {
+      for (const file of files) expect(fs.existsSync(path.join(experiment.dir, file))).toBe(false)
+      expect(fs.readFileSync(path.join(experiment.dir, 'ui/main.js'), 'utf8')).toBe('fixture')
+    } finally { await experiment.dispose() }
+  })
+
   it('takes WAL from the closed original and keeps migration writes out of both original and draft', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'appgacha-migration-'))
     sources.push(root)

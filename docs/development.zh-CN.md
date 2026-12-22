@@ -23,7 +23,7 @@
   | UI（免授权） | — | `egg.ui.toast()` / `confirm()` / `pickFile()` / `saveFile()` / `pickBinary()` / `saveBinary()` |
   | 窗口控制（免授权） | — | `egg.minimize()` / `maximize()` / `close()` |
 
-- **蛋模板 + 脚手架** — 智能体从模板起步，模板自带桌面应用壳设计系统（`base.css`）、Lucide 图标精灵图和预置 vendor ESM 库（无需网络）：
+- **桌面运行环境** — 新扭蛋从空白 HTML 入口开始。作者按需查阅宿主文档，选择布局和源码结构。可选资源包括 `base.css`、Lucide 图标和离线 ESM 库。
 
   | 分类 | 库 |
   |---|---|
@@ -250,13 +250,13 @@ appGacha/
 ├── template/                    # 蛋模板（生成时复制到装配舱）
 │   ├── manifest.json            #   占位 manifest
 │   ├── index.html               #   入口 HTML 骨架
-│   ├── app.js                   #   空白入口模块
+│   ├── app.js                   #   可选模块占位
 │   ├── style.css                #   自定义样式占位
 │   ├── base.css                 #   桌面应用壳设计系统（CSS 变量 + 组件 class）
 │   ├── widget.css               #   Widget 形态样式
 │   ├── widget.js                #   Widget 形态入口
 │   ├── egg.d.ts                 #   Bridge API TypeScript 类型声明
-│   ├── EGG_GUIDE.md             #   智能体必读手册：规则、布局、图标规范、vendor 库
+│   ├── EGG_GUIDE.md             #   运行规则与专题文档索引
 │   ├── icons.svg                #   图标精灵图
 │   ├── icons-manifest.json      #   可用图标名清单
 │   ├── vendor/                  #   预置 ESM 库（无需网络）

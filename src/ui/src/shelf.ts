@@ -206,6 +206,7 @@ export interface ShelfBridge {
   mcpEnabled(enabled: boolean): Promise<McpStatus>
   cliConnect(name: string): Promise<McpStatus>
   mcpConnect(name: string): Promise<McpConnectionConfig>
+  mcpMaintenance(id: string, eggId: string, allow: boolean): Promise<McpStatus>
   mcpRevoke(id: string): Promise<McpStatus>
   mcpDiscard(id: string): Promise<McpStatus>
   onMcpChanged(fn: () => void): () => void

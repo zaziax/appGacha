@@ -1,6 +1,8 @@
+import { openDevPreview } from './devPreview'
 import { cliLauncher } from './cliLauncher'
 import { app } from 'electron'
 import path from 'node:path'
+import { AppMaintenance } from './maintenance'
 import { McpAuth } from './auth'
 import { McpBridge } from './bridge'
 import { McpDrafts } from './drafts'
@@ -8,7 +10,7 @@ import { appRoot, dataRoot } from '../paths'
 import { validateEgg } from '../validate'
 import { testEgg } from '../test'
 import { verifyFinalArtifact } from '../finalArtifact'
-import { getEgg, registerEgg } from '../eggs'
+import { allEggs, getEgg, registerEgg } from '../eggs'
 import { isGachaBusy } from '../pipeline'
 import { setExternalBuildActive } from '../buildActivity'
 import { sendToShelf } from '../shelfWindow'
@@ -29,8 +31,9 @@ function createHost() {
       cliCommands.set(connection.id, cli.command)
     } catch { /* Missing credential. Keep the grant visible for revocation. */ }
   }
+  const maintenance = new AppMaintenance(auth, eggId => sendToShelf('shelf:eggsChanged', { eggId }))
   const drafts = new McpDrafts(path.join(root, 'drafts'), appRoot('template'), dataRoot('eggs'), {
-    allowed: owner => auth.has(owner), busy: isGachaBusy, activity: setExternalBuildActive,
+    maintenance, openDev: openDevPreview, allowed: owner => auth.has(owner), busy: isGachaBusy, activity: setExternalBuildActive,
     changed: () => sendToShelf('mcp:changed', {}),
     check: async (dir, signal, scenarios, screenshotTo) => {
       signal.throwIfAborted()
@@ -49,8 +52,13 @@ function createHost() {
   const bridge = new McpBridge(auth, drafts, endpointFile)
   let queue = Promise.resolve()
   return {
-    auth, drafts, bridge,
-    status: (): McpStatus => ({ enabled: auth.enabled, running: bridge.running, connections: auth.list().map(c => ({ ...c, cliCommand: cliCommands.get(c.id) })), drafts: drafts.list() }),
+    auth, drafts, bridge, maintenance,
+    status: (): McpStatus => ({
+      enabled: auth.enabled, running: bridge.running,
+      connections: auth.list().map(c => ({ ...c, cliCommand: cliCommands.get(c.id) })),
+      apps: allEggs().filter(e => !e.ephemeral && !e.testMode).map(e => ({ eggId: e.eggId, name: e.manifest.name, version: e.manifest.version })),
+      drafts: drafts.list(),
+    }),
     toggle: (enabled: boolean) => {
       const next = queue.then(async () => {
         if (!enabled) { auth.setEnabled(false); bridge.stop() }
@@ -92,6 +100,12 @@ export function getMcpStatus() { return current().status() }
 export async function setMcpEnabled(enabled: boolean) { await current().toggle(enabled); return current().status() }
 export function createMcpConnection(name: string) { return current().connect(name) }
 export function createCliConnection(name: string) { current().connectCli(name); return current().status() }
+export function setMcpMaintenance(id: string, eggId: string, allow: boolean) {
+  const h = current()
+  h.maintenance.setAccess(id, eggId, allow)
+  if (!allow) h.drafts.stopMaintenance(id, eggId)
+  return h.status()
+}
 export function revokeMcpConnection(id: string) { current().revoke(id); return current().status() }
 export function discardMcpDraft(id: string) { current().drafts.discard(id); return current().status() }
 export async function initMcp() { const h = current(); if (h.auth.enabled) await h.toggle(true) }

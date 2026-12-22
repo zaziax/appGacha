@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
+import { focusPiContext, piTranscript } from './piContext'
 import type { AssistantMessage, Model } from '@earendil-works/pi-ai'
 import { createAssistantMessageEventStream, runAgentLoop } from './piRuntime'
 import { runBuildSession, type BuildSession, type DriverJob, type DriverResult, type ToolReply } from './buildSession'
@@ -35,6 +36,7 @@ async function runPiLoop(host: BuildSession): Promise<DriverResult> {
     reasoning: false, input: ['text'], contextWindow: host.contextTokens, maxTokens: 32768,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   }
+  const transcript = piTranscript(message => toAssistant({ message, estimatedTokens: 0 }, model))
   let calls: StreamToolCall[] = []
   let index = 0
   let result: DriverResult | undefined
@@ -63,18 +65,27 @@ async function runPiLoop(host: BuildSession): Promise<DriverResult> {
   // This adapter delegates transport, paid-request limits and compaction to the
   // same host session as the compatibility driver. No second model request on exit.
   const stop = Symbol('host stopped before next turn')
-  const stream: StreamFn = async () => {
-    const turn = await host.request()
+  const stream: StreamFn = async (_model, context) => {
+    const turn = await host.request(transcript.project(context.messages))
     if ('ok' in turn) { result = turn; throw stop }
     calls = turn.message.tool_calls ?? []
     index = 0
     const response = createAssistantMessageEventStream()
-    response.end(toAssistant(turn, model))
+    const assistant = toAssistant(turn, model)
+    transcript.remember(assistant, turn.message)
+    response.end(assistant)
     return response
   }
   try {
     await runAgentLoop([{ role: 'user', content: host.wish, timestamp: Date.now() }], { messages: [], tools }, {
       model, convertToLlm: messages => messages, toolExecution: 'sequential',
+      // Restore host-generated messages (cutoff notices, resumed turns, etc.)
+      // alongside the live Pi turns before selecting the model's working set.
+      prepareRequest: ({ context }) => ({ context: { ...context, messages: [
+        ...context.messages.filter(m => m.role === 'system'),
+        ...host.history().map(transcript.restore),
+      ] } }),
+      transformContext: async messages => focusPiContext(messages),
       beforeToolCall: async ({ toolCall, args }) => {
         // Pi can coerce invalid arguments. Never turn e.g. a missing file body
         // into a string or a scalar into an array on a mutating host operation.
@@ -93,6 +104,7 @@ async function runPiLoop(host: BuildSession): Promise<DriverResult> {
       result = host.record(call, reply ?? {
         failed: true, content: 'Tool failed: invalid arguments for ' + call.function.name + '. Follow its JSON schema exactly.'
       })
+      if (reply) transcript.remember(event.message, host.history().at(-1)!)
       reply = undefined
       if (result && index < calls.length) throw stop
     }, host.signal, stream)

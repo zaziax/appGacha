@@ -4,13 +4,13 @@ import path from 'node:path'
 /** Copy across volumes first; all publication/rollback renames stay on the
  * destination volume. Never remove the original to recover from a failed copy. */
 export function installEggAtomically(source: string, destination: string, replaceExisting = false, warn: (message: string) => void = () => {}): void {
-  publish(destination, replaceExisting, candidate => copyTree(source, candidate), warn)
+  publishDirectory(destination, replaceExisting, candidate => copyTree(source, candidate), warn)
 }
 
 /** The caller must close all views and workers before reading the live data tree.
  * Prepare the new manifest in the candidate so a failed upgrade leaves the draft resumable. */
 export function upgradeEggAtomically<T>(source: string, destination: string, prepare: (candidate: string) => T, warn: (message: string) => void = () => {}): T {
-  return publish(destination, true, candidate => {
+  return publishDirectory(destination, true, candidate => {
     if (!fs.lstatSync(destination, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Original capsule is missing or invalid')
     copyTree(source, candidate, name => name.startsWith('.') || ['data', 'checkpoint.json'].includes(name.toLowerCase()))
     const result = prepare(candidate)
@@ -20,7 +20,7 @@ export function upgradeEggAtomically<T>(source: string, destination: string, pre
   }, warn)
 }
 
-function publish<T>(destination: string, replaceExisting: boolean, prepare: (candidate: string) => T, warn: (message: string) => void): T {
+export function publishDirectory<T>(destination: string, replaceExisting: boolean, prepare: (candidate: string) => T, warn: (message: string) => void = () => {}): T {
   const parent = path.dirname(destination)
   const staging = fs.mkdtempSync(path.join(parent, '.appgacha-install-'))
   const candidate = path.join(staging, 'candidate')

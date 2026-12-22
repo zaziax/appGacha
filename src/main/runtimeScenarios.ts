@@ -77,23 +77,25 @@ export function waitForRuntime(ms: number, signal: AbortSignal): Promise<void> {
 function scenarioCommand(command: Record<string, unknown>): string {
   return `(() => {
     const command = ${JSON.stringify(command)};
-    const matches = document.querySelectorAll(command.selector);
-    if (matches.length !== 1) throw new Error('Selector must match exactly one element: ' + command.selector);
+    let matches;
+    try { matches = document.querySelectorAll(command.selector); }
+    catch { return { error: 'Invalid CSS selector: ' + command.selector }; }
+    if (matches.length !== 1) return { error: 'Selector must match exactly one element, found ' + matches.length + ' for ' + command.selector };
     const element = matches[0];
-    if (command.property === 'value' && !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) throw new Error('Value assertion requires an input, textarea or select');
+    if (command.property === 'value' && !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) return { error: 'Value assertion requires an input, textarea or select' };
     const read = () => command.property === 'value' ? String(element.value ?? '') : String(element.textContent ?? '').trim();
     if (command.action === 'read') return read().slice(0, 2000);
-    if (!(element instanceof HTMLElement)) throw new Error('Element is not an HTML control');
+    if (!(element instanceof HTMLElement)) return { error: 'Element is not an HTML control' };
     const style = getComputedStyle(element), rect = element.getBoundingClientRect();
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0 || rect.width <= 0 || rect.height <= 0 || element.closest('[inert]') || element.disabled) throw new Error('Control is not interactive');
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0 || rect.width <= 0 || rect.height <= 0 || element.closest('[inert]') || element.disabled) return { error: 'Control is not interactive' };
     const x = Math.max(0, Math.min(innerWidth - 1, rect.left + rect.width / 2));
     const y = Math.max(0, Math.min(innerHeight - 1, rect.top + rect.height / 2));
     const hit = document.elementFromPoint(x, y);
-    if (!hit || (hit !== element && !element.contains(hit))) throw new Error('Control is covered or outside the viewport');
+    if (!hit || (hit !== element && !element.contains(hit))) return { error: 'Control is covered or outside the viewport' };
     if (command.action === 'click') { element.click(); return ''; }
-    if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) throw new Error('Fill requires an input, textarea or select');
-    if (element.readOnly) throw new Error('Read-only controls cannot be filled');
-    if (element instanceof HTMLInputElement && element.type === 'file') throw new Error('File inputs are not allowed in scenarios');
+    if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) return { error: 'Fill requires an input, textarea or select' };
+    if (element.readOnly) return { error: 'Read-only controls cannot be filled' };
+    if (element instanceof HTMLInputElement && element.type === 'file') return { error: 'File inputs are not allowed in scenarios' };
     const proto = element instanceof HTMLInputElement ? HTMLInputElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLSelectElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, command.value);
     element.dispatchEvent(new Event('input', { bubbles:true }));
@@ -108,13 +110,22 @@ export async function runRuntimeScenarios(
   signal: AbortSignal
 ): Promise<RuntimeScenarioResult[]> {
   validateRuntimeScenarios(scenarios)
+  // Electron otherwise hides renderer exceptions and classifies a bad test selector as an app crash.
+  const perform = async (command: Record<string, unknown>): Promise<string> => {
+    const response = await abortable(execute(scenarioCommand(command)), signal)
+    if (typeof response === 'string') return response
+    if (response && typeof response === 'object' && 'error' in response && typeof response.error === 'string') {
+      throw new Error(response.error.slice(0, 640))
+    }
+    throw new Error('Invalid interaction result')
+  }
   const results: RuntimeScenarioResult[] = []
   for (const scenario of scenarios) {
     if (signal.aborted) throw abortReason(signal)
     const result: RuntimeScenarioResult = { name: scenario.name, ok: false, steps: [] }
     results.push(result)
     const initial = new Map<string, string>()
-    const read = async (selector: string, property: ScenarioProperty) => String(await abortable(execute(scenarioCommand({ action: 'read', selector, property })), signal))
+    const read = async (selector: string, property: ScenarioProperty) => perform({ action: 'read', selector, property })
     try {
       for (const step of scenario.steps) {
         if (step.action === 'assert-change') initial.set(`${step.property}:${step.selector}`, await read(step.selector, step.property))
@@ -126,7 +137,7 @@ export async function runRuntimeScenarios(
         try {
           if (step.action === 'wait') await waitForRuntime(step.ms, signal)
           else if (step.action === 'click' || step.action === 'fill') {
-            evidence.observed = String(await abortable(execute(scenarioCommand(step)), signal))
+            evidence.observed = await perform(step)
           } else {
             evidence.observed = await read(step.selector, step.property)
             if (step.action === 'assert-change') {

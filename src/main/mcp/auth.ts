@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 
-interface Connection { id: string; name: string; hash: string; createdAt: string; cli?: boolean }
+interface Connection { id: string; name: string; hash: string; createdAt: string; cli?: boolean; maintenance?: { eggId: string; revision: string }[] }
 interface Config { enabled: boolean; connections: Connection[] }
 export class McpAuth {
   private config: Config = { enabled: false, connections: [] }
@@ -10,12 +10,30 @@ export class McpAuth {
     try {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Config
       if (typeof saved.enabled !== 'boolean' || !Array.isArray(saved.connections) || saved.connections.length > 8 ||
-        saved.connections.some(c => !/^[a-f0-9]{64}$/.test(c.hash) || typeof c.id !== 'string' || typeof c.name !== 'string')) throw new Error('Invalid config')
+        saved.connections.some(c => !/^[a-f0-9]{64}$/.test(c.hash) || typeof c.id !== 'string' || typeof c.name !== 'string' ||
+          (c.maintenance !== undefined && (!Array.isArray(c.maintenance) || c.maintenance.some(g => typeof g.eggId !== 'string' || !/^[a-f0-9]{64}$/.test(g.revision)))))) throw new Error('Invalid config')
       this.config = saved
     } catch { /* Missing/corrupt authorization is disabled, never auto-approved. */ }
   }
   get enabled() { return this.config.enabled }
-  list() { return this.config.connections.map(({ hash: _hash, ...publicInfo }) => publicInfo) }
+  list() {
+    return this.config.connections.map(({ hash: _hash, maintenance, ...info }) => ({
+      ...info, appIds: maintenance?.map(g => g.eggId) ?? [],
+    }))
+  }
+  grantRevision(owner: string, eggId: string) {
+    return this.enabled ? this.config.connections.find(c => c.id === owner)?.maintenance?.find(g => g.eggId === eggId)?.revision : undefined
+  }
+  /** Shelf authorization or advancing a previously authorized, committed update. Never an MCP tool. */
+  setMaintenance(owner: string, eggId: string, revision?: string) {
+    const connection = this.config.connections.find(c => c.id === owner)
+    if (!connection || (revision && !this.enabled)) throw new Error('Connection unavailable')
+    const previous = connection.maintenance
+    const next = (previous ?? []).filter(g => g.eggId !== eggId)
+    if (revision) next.push({ eggId, revision })
+    connection.maintenance = next
+    try { this.save() } catch (error) { connection.maintenance = previous; throw error }
+  }
   has(id: string) { return this.enabled && this.config.connections.some(c => c.id === id) }
   setEnabled(enabled: boolean) { this.config.enabled = enabled; this.save() }
   create(name: string, cli = false) {

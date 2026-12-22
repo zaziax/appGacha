@@ -76,7 +76,19 @@ export class McpBridge {
     const str = (key: string, max = 12000) => { const value = a[key]; if (typeof value !== 'string' || value.length > max) throw new Error('Invalid ' + key); return value }
     switch (name) {
       case 'get_guide': return { text: this.drafts.guide(a.topic === undefined ? 'overview' : str('topic', 160)) }
+      case 'list_apps': return this.drafts.apps(owner)
+      case 'inspect_app': return this.drafts.inspect(owner, str('egg_id', 240))
+      case 'checkout_app':
+        if (a.format !== undefined && !['files', 'draft'].includes(str('format'))) throw new Error('Expected format draft or files')
+        return this.drafts.checkout(owner, str('egg_id', 240), a.format === 'files', a.expected_base as string | undefined)
+      case 'request_update': return this.drafts.update(owner, a.draft_id, a.expected_revision as number, str('egg_id', 240))
       case 'create_draft': return this.drafts.create(owner, str('name', 80), str('wish'))
+      case 'submit_project': {
+        const pin = a.egg_id === undefined && a.expected_base === undefined ? undefined
+          : { eggId: str('egg_id', 240), base: str('expected_base', 64) }
+        if (pin && !a.draft_id) throw new Error('Only a maintenance resubmission can specify an app')
+        return this.drafts.submit(owner, a.files, a.wish as string | undefined, a.draft_id as string | undefined, a.expected_revision as number | undefined, pin)
+      }
       case 'list_drafts': return this.drafts.list(owner)
       case 'list_files': return { text: this.drafts.files(owner, str('draft_id', 36)) }
       case 'search_files': return { text: this.drafts.search(owner, a.draft_id, str('query', 300)) }
@@ -84,11 +96,15 @@ export class McpBridge {
       case 'read_file': return this.drafts.read(owner, a.draft_id, str('path', 240), a.start_line as number | undefined, a.end_line as number | undefined)
       case 'write_file': return this.drafts.write(owner, a.draft_id, str('path', 240), str('content', BACKEND_MAX_BYTES), str('expected_hash', 64))
       case 'edit_file': return this.drafts.write(owner, a.draft_id, str('path', 240), str('new_text', 512000), str('expected_hash', 64), str('old_text', 512000))
-      case 'check_draft': return this.drafts.check(owner, a.draft_id, a.scenarios as RuntimeScenario[] | undefined)
+      case 'start_dev': return this.drafts.dev(owner, a.draft_id, a.expected_revision as number, a.scenarios as RuntimeScenario[] | undefined)
+      case 'dev_logs': return this.drafts.devLogs(owner, a.draft_id, str('session_id', 36))
+      case 'dev_snapshot': return this.drafts.devSnapshot(owner, a.draft_id, str('session_id', 36))
+      case 'stop_dev': return this.drafts.closeDev(owner, a.draft_id, str('session_id', 36))
+      case 'check_draft': return this.drafts.check(owner, a.draft_id, a.scenarios as RuntimeScenario[] | undefined, a.expected_revision as number | undefined)
       case 'get_job': return this.drafts.waitJob(owner, str('job_id', 36), a.wait_ms as number | undefined)
       case 'cancel_job': return this.drafts.cancel(owner, str('job_id', 36))
-      case 'get_preview': return this.drafts.preview(owner, a.draft_id)
-      case 'request_install': return this.drafts.install(owner, a.draft_id)
+      case 'get_preview': return this.drafts.preview(owner, a.draft_id, a.expected_revision as number | undefined)
+      case 'request_install': return this.drafts.install(owner, a.draft_id, a.expected_revision as number | undefined)
       default: throw new Error('Unknown tool')
     }
   }

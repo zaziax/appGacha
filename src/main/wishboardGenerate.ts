@@ -1,6 +1,6 @@
 import { parse } from 'acorn'
 import { resolveAiEndpoint } from './aiChannel'
-import { streamCompletion, HttpError, CompletionStreamError } from './fcStream'
+import { streamCompletion, isReasoningOnly, HttpError, CompletionStreamError } from './fcStream'
 import { validateBoardModule } from './wishboardStore'
 import { validateRuntimeScenarios, waitForRuntime, type RuntimeScenario } from './runtimeScenarios'
 import type { BoardModule, BoardCell, BoardBuildProgress } from '../shared/wishboard'
@@ -52,6 +52,7 @@ export async function generateBoardModule(
   let failure: unknown
   let outputLimit = INITIAL_OUTPUT_TOKENS
   let truncations = 0
+  let retryingReasoningOnly = false
   let validationFailures = 0
   let attempt = 0
   while (validationFailures < MAX_VALIDATION_FAILURES) {
@@ -64,19 +65,23 @@ export async function generateBoardModule(
       result = await streamCompletion(endpoint, messages, [], text => {
         onProgress?.({ activity: 'receiving', receivedChars: text.length })
       }, signal, {
-        maxOutputTokens: outputLimit, purpose: 'app_build',
+        maxOutputTokens: outputLimit, purpose: 'app_build', reasoningRecovery: retryingReasoningOnly,
         onPhase: phase => { if (phase === 'reasoning') onProgress?.({ activity: 'reasoning' }) },
       })
     } catch (error) {
       logLine('[wishboard] model request failed', { cellId: cell.id, attempt, error: diagnostic((error as Error).message), ...(error instanceof HttpError ? { status: error.status, body: diagnostic(error.body).slice(0, 1000) } : {}), ...(error instanceof CompletionStreamError ? { code: error.code, diagnostics: error.diagnostics } : {}) })
       signal.throwIfAborted()
       if (error instanceof CompletionStreamError && error.code === 'truncated') {
-        if (truncations >= MAX_TRUNCATION_RECOVERIES) throw new Error('wishboard.outputLimit')
+        const reasoningOnly = isReasoningOnly(error.diagnostics)
+        if (truncations >= MAX_TRUNCATION_RECOVERIES || (reasoningOnly && retryingReasoningOnly)) throw new Error('wishboard.outputLimit')
+        retryingReasoningOnly = reasoningOnly
         truncations++
         const effective = error.diagnostics?.effectiveMaxTokens
-        if (!effective || effective >= outputLimit) outputLimit = MAX_OUTPUT_TOKENS
+        if (reasoningOnly) outputLimit = INITIAL_OUTPUT_TOKENS
+        else if (!effective || effective >= outputLimit) outputLimit = MAX_OUTPUT_TOKENS
         messages.push({ role: 'user', content: [
-          'The previous response reached its output limit. Return a fresh, complete module JSON from the beginning.',
+          reasoningOnly ? 'No module text arrived. Start the compact module JSON directly with the core interaction.'
+            : 'The previous response reached its output limit. Return a fresh, complete module JSON from the beginning.',
           'Keep the same requested behavior, bilingual labels, data contracts and interaction verification.',
           'Keep planning brief and implement the requested tool concisely, using the host base styles.',
           'Use compact source structure and avoid unnecessary visual assets. Include all JSON fields and close every string.',
@@ -89,6 +94,7 @@ export async function generateBoardModule(
       }
       throw error
     }
+    retryingReasoningOnly = false
     logLine('[wishboard] model response', { cellId: cell.id, attempt, finishReason: result.finishReason, diagnostics: result.diagnostics })
     const text = result.message.content ?? ''
     try {

@@ -23,7 +23,7 @@ Build commands below run from the repository root. This guide keeps the technica
   | UI (no perm) | — | `egg.ui.toast()` / `confirm()` / `pickFile()` / `saveFile()` / `pickBinary()` / `saveBinary()` |
   | Shell (no perm) | — | `egg.minimize()` / `maximize()` / `close()` |
 
-- **Template + Scaffolding** — Eggs start from a template with a desktop-app-shell design system (`base.css`), a Lucide icon sprite, and pre-installed vendor ESM libraries (no network needed):
+- **Desktop runtime** — New apps start with an empty HTML entry point. Authors choose their own layout and source structure and can look up host documentation on demand. Optional resources include `base.css`, Lucide icons and local ESM libraries.
 
   | Category | Libraries |
   |---|---|
@@ -252,13 +252,13 @@ appGacha/
 ├── template/                    # Egg scaffold (copied to staging/ for each generation)
 │   ├── manifest.json            #   Placeholder manifest
 │   ├── index.html               #   Entry HTML shell
-│   ├── app.js                   #   Blank entry module
+│   ├── app.js                   #   Optional module placeholder
 │   ├── style.css                #   Custom styles placeholder
 │   ├── base.css                 #   Desktop app-shell design system (CSS variables, components)
 │   ├── widget.css               #   Widget-mode styles
 │   ├── widget.js                #   Widget-mode entry
 │   ├── egg.d.ts                 #   Bridge API TypeScript declarations
-│   ├── EGG_GUIDE.md             #   Agent handbook: rules, layout, icon spec, vendor libs
+│   ├── EGG_GUIDE.md             #   Runtime contract and guide index
 │   ├── icons.svg                #   Icon sprite
 │   ├── icons-manifest.json      #   Available icon names catalog
 │   ├── vendor/                  #   Pre-installed ESM libraries (no network needed)

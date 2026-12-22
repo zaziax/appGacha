@@ -232,3 +232,42 @@ describe('native-only bridge and actual MCP protocol', () => {
     } finally { await client.close() }
   }, 20000)
 })
+
+describe('self-authored projects', () => {
+  const files = [{ path: 'manifest.json', content: '{"name":"Synth"}' }, { path: 'index.html', content: '<title>Synth</title>' }]
+  it('publishes a full revision or leaves the old draft intact, including ownership and previous tests', async () => {
+    const old = drafts.submit(owner, [...files, { path: 'assets/tone.wav', content: 'AAEC', encoding: 'base64' }])
+    const id = old.draft_id
+    const dir = path.join(root, 'drafts', id, 'source')
+    expect(fs.readFileSync(path.join(dir, 'assets/tone.wav'))).toEqual(Buffer.from([0, 1, 2]))
+    expect(fs.existsSync(path.join(dir, 'app.js'))).toBe(false)
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'))).toMatchObject({ eggId: id, permissions: [] })
+    const job = drafts.check(owner, id, [scenario], old.revision)
+    expect(() => drafts.submit(owner, files, undefined, id, old.revision)).toThrow(/locked/)
+    await drafts.waitJob(owner, job.job_id, 2000)
+    expect(() => drafts.submit(auth.create('Other').id, files, undefined, id, old.revision)).toThrow(/not found/)
+    expect(() => drafts.submit(owner, files, undefined, id, 9)).toThrow(/Stale/)
+    expect(() => drafts.submit(owner, [...files, { path: 'x.js', content: '' }, { path: 'x.js/a.js', content: 'x' }], undefined, id, old.revision)).toThrow()
+    expect(drafts.preview(owner, id).png).toBeTruthy()
+    const next = drafts.submit(owner, files, undefined, id, old.revision)
+    expect(next.revision).toBe(old.revision + 1)
+    expect(fs.existsSync(path.join(dir, 'assets/tone.wav'))).toBe(false)
+    expect(() => drafts.preview(owner, id)).toThrow()
+    expect(() => drafts.install(owner, id)).toThrow()
+    expect(() => drafts.check(owner, id, [], next.revision)).toThrow()
+    expect(() => drafts.check(owner, id, undefined, old.revision)).toThrow(/Stale/)
+    const rerun = drafts.check(owner, id)
+    await drafts.waitJob(owner, rerun.job_id, 2000)
+    expect(deps.check).toHaveBeenLastCalledWith(dir, expect.anything(), [scenario], expect.any(String))
+    expect(() => drafts.install(owner, id, old.revision)).toThrow(/Stale/)
+  })
+  it('rejects host metadata, unsafe paths, invalid encoding and mixed backend formats before creating a draft', () => {
+    for (const file of ['.env', 'data/user.json', 'secrets.json', 'vendor/vue.js', 'x/../file.js', 'backend-src/appgacha.lock.json', 'base.css', 'C:/x.js', 'Index.html', 'a//x.js', 'node_modules/pkg/index.js']) {
+      expect(() => drafts.submit(owner, [...files, { path: file, content: 'x' }])).toThrow()
+    }
+    expect(() => drafts.submit(owner, [...files, { path: 'x.png', content: 'bad', encoding: 'base64' }])).toThrow()
+    expect(() => drafts.submit(owner, [{ path: 'manifest.json', content: '{"name":"x","eggId":"fake"}' }, files[1]])).toThrow()
+    expect(() => drafts.submit(owner, [...files, { path: 'backend.cjs', content: '' }, { path: 'backend-src/index.ts', content: '' }])).toThrow()
+    expect(drafts.list()).toHaveLength(0)
+  })
+})

@@ -39,11 +39,11 @@ const HUE_PRESETS = [
 // ---- 配色配方（色相环上的关系公式） ----
 type SchemeId = 'mono' | 'analogous' | 'complement' | 'triadic'
 
-const SCHEMES: { id: SchemeId; offsets: number[]; roles: string }[] = [
-  { id: 'mono', offsets: [0], roles: '同色相明暗梯度' },
-  { id: 'analogous', offsets: [0, -35, 35], roles: '辅色用于次要元素与图标点缀' },
-  { id: 'complement', offsets: [0, 180], roles: '互补色作强调色' },
-  { id: 'triadic', offsets: [0, 120, 240], roles: '三色均衡点缀' },
+const SCHEMES: { id: SchemeId; offsets: number[] }[] = [
+  { id: 'mono', offsets: [0] },
+  { id: 'analogous', offsets: [0, -35, 35] },
+  { id: 'complement', offsets: [0, 180] },
+  { id: 'triadic', offsets: [0, 120, 240] },
 ]
 
 // ---- 步骤定义 ----
@@ -152,7 +152,7 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
       const ctx = isUpgrade ? { upgradeEggId: gacha.upgrade!.eggId } : undefined
       const result = await shelf.wishChat([{ role: 'user', content: text }], ctx)
       if (result.done || result.questions.length === 0) {
-        if (result.styleNote) setStyleNote(result.styleNote)
+        setStyleNote(result.styleNote ?? null)
         setStep(isUpgrade ? 'confirm' : 'visual')
       } else {
         setQuestions(result.questions)
@@ -216,7 +216,7 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
         setAiLoading(false)
         return
       }
-      if (result.styleNote) setStyleNote(result.styleNote)
+      setStyleNote(result.styleNote ?? null)
     } catch (e) {
       // 追问失败：提示用户但不阻塞流程
       console.error('[wishChat] followUpRound failed:', e)
@@ -234,26 +234,13 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
       if (details) wish += `\n【需求细节 / Requirement details】\n${details}`
     }
     if (!isUpgrade) {
-      const styleParts: string[] = []
-      if (styleNote) styleParts.push(styleNote)
-      if (styleOverride.trim()) styleParts.push(styleOverride.trim())
-      if (styleParts.length > 0) wish += `\n【视觉风格】${styleParts.join('；')}`
+      const zh = i18n.language.startsWith('zh')
+      if (styleOverride.trim()) wish += '\n' + (zh ? '【视觉偏好】' : '[Visual preference] ') + styleOverride.trim()
       if (hue !== null) {
-        const hex = hslToHex(hue, 60, 50)
-        const sc = SCHEMES.find(s => s.id === scheme)!
-        const derived = sc.offsets.filter(o => o !== 0).map(o => {
-          const hh = ((hue + o) % 360 + 360) % 360
-          return `${hslToHex(hh, 55, 52)}（色相 ${hh}°）`
-        })
-        const schemeLabel = t(`wish.schemes.${scheme}`)
-        wish += `\n【主色调】强调色 ${hex}（色相 ${hue}°）— 可用于按钮、链接或焦点，确保文字清晰`
-        if (derived.length > 0) {
-          wish += `\n  配色=${schemeLabel}：辅色 ${derived.join('、')} — ${sc.roles}`
-        } else {
-          wish += `\n  配色=${schemeLabel}，${sc.roles}`
-        }
-        wish += `\n  浅色派生 hsl(${hue},40%,96%)、深色派生 hsl(${hue},55%,32%)`
-        wish += `\n  中性色使用 base.css 变量（--bg/--card/--text等），中性色构成 UI 主体，强调色只做点睛之笔`
+        const colors = SCHEMES.find(s => s.id === scheme)!.offsets
+          .map(offset => hslToHex((hue + offset + 360) % 360, 60, 50))
+        wish += '\n' + (zh ? '【配色偏好】' : '[Palette preference] ') +
+          t('wish.schemes.' + scheme) + ' ' + colors.join(', ')
       }
     }
     return wish
@@ -335,7 +322,10 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
   }
 
   // 步骤向导
-  const steps: Step[] = isUpgrade ? ['wish', 'clarify', 'confirm'] : ['wish', 'clarify', 'visual', 'confirm']
+  const steps: Step[] = ['wish']
+  if (questions.length) steps.push('clarify')
+  if (!isUpgrade) steps.push('visual')
+  steps.push('confirm')
   const stepIndex = steps.indexOf(step)
 
   const goStep = (s: Step) => { sfx.pop(); setStep(s) }
@@ -453,7 +443,7 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
               )}
               {step === 'confirm' && (
                 <StepConfirm key="confirm" wishText={wishText} qaHistory={qaHistory}
-                  styleNote={styleNote} styleOverride={styleOverride} hue={hue} scheme={scheme}
+                  styleOverride={styleOverride} hue={hue} scheme={scheme}
                   isUpgrade={isUpgrade} onLaunch={launchGacha} />
               )}
             </AnimatePresence>
@@ -468,7 +458,10 @@ export function MachineView({ active, onToast, onEggCreated }: Props) {
                 sfx.blip()
                 const prev = steps[stepIndex - 1]
                 setStep(prev)
-                if (prev === 'wish') { setQuestions([]); setQaHistory([]); setChatLog([]); setChatIndex(0); setRoundStart(0); setClarifyRound(0) }
+                if (prev === 'wish') {
+                  setQuestions([]); setQaHistory([]); setChatLog([]); setChatIndex(0)
+                  setRoundStart(0); setClarifyRound(0); setStyleNote(null)
+                }
               }}
                 className="flex items-center gap-1.5 text-[13px] font-bold text-muted hover:text-text transition-colors">
                 <ArrowLeft className="w-3.5 h-3.5" /> {t('wish.back')}
@@ -739,7 +732,13 @@ function StepVisual({ styleNote, override, onOverride, hue, onHue, scheme, onSch
       {/* AI 风格建议卡 */}
       {styleNote && (
         <div className="rounded-2xl border-[3px] border-brand/25 bg-brand/5 p-3.5 mb-4">
-          <p className="text-[11px] font-extrabold text-brand uppercase tracking-wide mb-1">{t('wish.machineSuggest')}</p>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <p className="text-[11px] font-extrabold text-brand uppercase tracking-wide">{t('wish.machineSuggest')}</p>
+            {!override.trim() && (
+              <button type="button" className="text-xs font-bold text-brand underline underline-offset-2"
+                onClick={() => onOverride(styleNote)}>{t('wish.useSuggestion')}</button>
+            )}
+          </div>
           <p className="text-[13px] font-bold text-text leading-relaxed">{styleNote}</p>
         </div>
       )}
@@ -953,13 +952,13 @@ function SchemeChip({ def, hue, selected, label, onClick }: {
 // ================================================================
 //  Step ④ 汇总确认
 // ================================================================
-function StepConfirm({ wishText, qaHistory, styleNote, styleOverride, hue, scheme, isUpgrade, onLaunch }: {
-  wishText: string; qaHistory: QARecord[]; styleNote: string | null; styleOverride: string
+function StepConfirm({ wishText, qaHistory, styleOverride, hue, scheme, isUpgrade, onLaunch }: {
+  wishText: string; qaHistory: QARecord[]; styleOverride: string
   hue: number | null; scheme: SchemeId; isUpgrade: boolean; onLaunch: () => void
 }) {
   const { t } = useTranslation()
   const details = qaHistory.map(qa => qa.answer).filter(a => a !== t('wish.decideAnswer'))
-  const hasVisual = !isUpgrade && (styleNote || styleOverride.trim() || hue !== null)
+  const hasVisual = !isUpgrade && (styleOverride.trim() || hue !== null)
 
   return (
     <motion.div {...fadeSlide}>
@@ -989,11 +988,11 @@ function StepConfirm({ wishText, qaHistory, styleNote, styleOverride, hue, schem
         {/* 风格 & 配色 */}
         {hasVisual && (
           <div className="space-y-2">
-            {(styleNote || styleOverride.trim()) && (
+            {styleOverride.trim() && (
               <div>
                 <p className="text-[11px] font-extrabold text-muted uppercase tracking-wide mb-1">{t('wish.labelStyle')}</p>
                 <p className="text-[13px] font-bold text-text leading-relaxed">
-                  {styleNote}{styleNote && styleOverride.trim() && '；'}{styleOverride.trim()}
+                  {styleOverride.trim()}
                 </p>
               </div>
             )}

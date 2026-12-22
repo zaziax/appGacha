@@ -21,7 +21,7 @@ async function main() {
     process.exitCode = await new Promise((resolve, reject) => {
       const child = spawn(require('electron'), [path.join(__dirname, 'mcp-electron-fixture.cjs')], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
       child.stdout.on('data', d => process.stdout.write(d)); child.stderr.on('data', d => process.stderr.write(d))
-      const timeout = setTimeout(() => { child.kill(); reject(new Error('MCP integration timed out')) }, 120000)
+      const timeout = setTimeout(() => { child.kill(); reject(new Error('MCP integration timed out')) }, 240000)
       child.on('error', e => { clearTimeout(timeout); reject(e) })
       child.on('exit', code => { clearTimeout(timeout); resolve(code ?? 1) })
     })

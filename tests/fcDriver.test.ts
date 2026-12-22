@@ -191,6 +191,84 @@ describe.each(schedulers)('$name driver lifecycle without network or Electron wi
     expect(onActivity.mock.calls.filter(([, text]) => text?.key === 'feed.wrappingUp')).toHaveLength(1)
   })
 
+  it('nudges a new project once after two discovery turns without blocking more reads or a direct write', async () => {
+    replies(answer([toolCall('list_files', {}), toolCall('read_guide', { topic: 'api' })]),
+      answer([toolCall('read_file', { path: 'index.html' })]),
+      answer([toolCall('read_guide', { topic: 'overview' })]),
+      answer([toolCall('write_file', { path: 'main.js', content: 'export {}' }), toolCall('finish', {})]))
+    await expect(run(job())).resolves.toMatchObject({ ok: true, stats: { toolErrors: 0, requests: 4 } })
+    expect(JSON.stringify(histories[1])).not.toContain('Pick one core interaction')
+    expect(JSON.stringify(histories[2].at(-1))).toContain('Pick one core interaction')
+    expect(JSON.stringify(histories[3]).match(/Pick one core interaction/g)).toHaveLength(1)
+    histories.forEach(assertLegalHistory)
+  })
+
+  it('recovers from a pure reasoning cutoff without doubling tokens or replaying discarded text', async () => {
+    const actual = await vi.importActual<typeof import('../src/main/fcStream')>('../src/main/fcStream')
+    mocks.stream.mockImplementation(actual.streamCompletion)
+    const data = (delta: unknown, finish_reason: string) => new Response('data: ' +
+      JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\ndata: [DONE]\n\n')
+    mocks.fetch.mockResolvedValueOnce(data({ reasoning_content: 'DISCARD_PRIVATE' }, 'length'))
+      .mockResolvedValueOnce(data({ tool_calls: [{ index: 0, ...toolCall('finish', {}) }] }, 'tool_calls'))
+    await expect(run(job())).resolves.toMatchObject({ ok: true, turns: 2 })
+    expect(mocks.fetch.mock.calls.map(call => call[1].max_tokens)).toEqual([16384, 16384])
+    const messages = mocks.fetch.mock.calls[1][1].messages
+    expect(messages.at(-1).content).toContain('one concrete next step')
+    expect(JSON.stringify([messages, snapshots, mocks.log.mock.calls])).not.toContain('DISCARD_PRIVATE')
+    expect(snapshots.at(-1)).toMatchObject({ truncationRecoveries: 1, outputLimit: 16384 })
+  })
+
+  it('pauses on consecutive reasoning-only cutoffs and accounts for both accepted requests', async () => {
+    mocks.stream.mockRejectedValue(new CompletionStreamError('truncated', 'length', {
+      requestedMaxTokens: 16384, reasoningChars: 45200, contentChars: 0, toolArgumentChars: 0,
+      toolCalls: 0, estimatedOutputTokens: 15067
+    }))
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true, turns: 2, stats: { outputBudgetUsed: 32768 } })
+    expect(mocks.stream).toHaveBeenCalledTimes(2)
+    expect(mocks.wait).toHaveBeenCalledTimes(1)
+    expect(snapshots.at(-1)).toMatchObject({ truncationRecoveries: 1, totalTokens: 32768 })
+  })
+
+  it('keeps recovery through reads and writes and restores default effort after a passing check', async () => {
+    mocks.stream.mockRejectedValue(new CompletionStreamError('truncated', 'length', {
+      reasoningChars: 33000, contentChars: 0, toolArgumentChars: 0, toolCalls: 0, estimatedOutputTokens: 11000
+    }))
+    await run(job())
+    expect(mocks.stream.mock.calls.map(call => call[5].reasoningRecovery)).toEqual([false, true])
+    const saved = snapshots.at(-1)!
+    expect(saved.reasoningRecovery).toBe(true)
+    for (const resume of [saved, { ...saved, reasoningRecovery: undefined }]) {
+      mocks.stream.mockReset()
+      replies(answer([toolCall('list_files', {})]), answer([toolCall('write_file', { path: 'icon.svg', content: '<svg/>' })]),
+        answer([toolCall('check_egg', {})]), answer([toolCall('finish', {})]))
+      await expect(run(job({ resume }))).resolves.toMatchObject({ ok: true })
+      expect(mocks.stream.mock.calls.map(call => call[5].reasoningRecovery)).toEqual([true, true, true, false])
+    }
+  })
+
+  it('compacts early discovery and does not let a read replenish a pure reasoning retry', async () => {
+    const cutoff = new CompletionStreamError('truncated', 'length', {
+      reasoningChars: 48000, contentChars: 0, toolArgumentChars: 0, toolCalls: 0, estimatedOutputTokens: 16000
+    })
+    fs.writeFileSync(path.join(template, 'EGG_GUIDE.md'), 'a'.repeat(20000))
+    const guide = () => answer([toolCall('read_guide', { topic: 'overview' })])
+    mocks.stream.mockResolvedValueOnce(guide()).mockResolvedValueOnce(guide()).mockResolvedValueOnce(guide())
+      .mockRejectedValueOnce(cutoff).mockResolvedValueOnce(answer([toolCall('list_files', {})])).mockRejectedValueOnce(cutoff)
+    await expect(run(job())).resolves.toMatchObject({ ok: false, turns: 6, checkpointed: true })
+    const cp = snapshots.at(-1)!
+    expect(cp.truncationRecoveries).toBe(1)
+    expect(JSON.stringify(cp.messages)).toContain('Build a working timer')
+    expect(JSON.stringify(cp.messages)).toContain('Earlier complete tool turns')
+    assertLegalHistory(cp.messages)
+  })
+
+  it('never retries a host stream limit as an output token cutoff', async () => {
+    mocks.stream.mockRejectedValue(new CompletionStreamError('stream_limit', 'wire_bytes'))
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true, turns: 1 })
+    expect(mocks.stream).toHaveBeenCalledTimes(1)
+    expect(mocks.wait).not.toHaveBeenCalled()
+  })
+
   it('recovers a real parsed length event and completes without user intervention or partial writes', async () => {
     const actual = await vi.importActual<typeof import('../src/main/fcStream')>('../src/main/fcStream')
     mocks.stream.mockImplementation(actual.streamCompletion)
@@ -229,6 +307,19 @@ describe.each(schedulers)('$name driver lifecycle without network or Electron wi
     expect(fs.readFileSync(path.join(staging, 'done.js'), 'utf8')).toContain('done = 1')
     expect(snapshots.at(-1)).toMatchObject({ truncationRecoveries: 3, outputLimit: 32768 })
     for (const snapshot of snapshots) assertLegalHistory(snapshot.messages)
+  })
+
+  it('saves an actionable note on malformed calls for manual resume without retrying or retaining response text', async () => {
+    mocks.stream.mockRejectedValueOnce(new CompletionStreamError('invalid_tool_call', 'PRIVATE_INPUT', {
+      contentChars: 0, reasoningChars: 0, toolArgumentChars: 41, toolCalls: 1, estimatedOutputTokens: 14, toolCallIssue: 'arguments_json'
+    }))
+    await expect(run(job())).resolves.toMatchObject({ ok: false, checkpointed: true })
+    expect(mocks.stream).toHaveBeenCalledTimes(1)
+    const saved = snapshots.at(-1)!
+    expect(JSON.stringify(saved.messages)).toContain('arguments_json')
+    expect(JSON.stringify([saved, mocks.log.mock.calls])).not.toContain('PRIVATE_INPUT')
+    expect(saved.totalTokens).toBe(14)
+    assertLegalHistory(saved.messages)
   })
 
   it('does not increase an already credit-limited request and counts the failed output', async () => {
@@ -371,14 +462,47 @@ describe.each(schedulers)('$name driver lifecycle without network or Electron wi
     expect(mocks.wait).toHaveBeenCalledTimes(2)
   })
 
-  it('requires an explicit plan rather than treating model prose as authorization to write', async () => {
+  it('writes custom entry points without a plan and keeps the workspace boundary', async () => {
     replies(
-      answer([toolCall('write_file', { path: 'app.js', content: 'wrong' })]),
-      answer([plan(), toolCall('write_file', { path: 'app.js', content: 'export const ready = true;' }), toolCall('finish', { summary: 'Ready' })])
+      answer([toolCall('write_file', { path: 'scene/view.js', content: 'export const ready = true;' }),
+        toolCall('write_file', { path: 'data/private.js', content: 'bad' }),
+        toolCall('write_file', { path: '../outside.js', content: 'bad' }),
+        toolCall('write_file', { path: 'base.css', content: 'bad' })]),
+      answer([toolCall('finish', { summary: 'Ready' })])
+    )
+    await expect(run(job())).resolves.toMatchObject({ ok: true, stats: { toolErrors: 3 } })
+    expect(fs.readFileSync(path.join(staging, 'scene/view.js'), 'utf8')).toContain('export const ready')
+    for (const file of ['data/private.js', '../outside.js', 'base.css']) expect(fs.existsSync(path.join(staging, file))).toBe(false)
+    expect(JSON.stringify(histories[1])).not.toContain('Call set_plan')
+    expect(mocks.runtime).toHaveBeenCalledTimes(1)
+  })
+
+  it('exposes host references on demand and accepts a summary-only optional plan', async () => {
+    replies(
+      answer([toolCall('read_guide', { topic: 'overview' }), toolCall('read_guide', { topic: 'api' }),
+        toolCall('set_plan', { summary: 'Decide the layout from the task' })]),
+      answer([toolCall('finish', { summary: 'Ready' })])
+    )
+    await expect(run(job({ wish: 'online calendar' }))).resolves.toMatchObject({ ok: true, stats: { toolErrors: 0 } })
+    const initial = JSON.stringify(histories[0])
+    expect(initial).not.toContain('Host test guide')
+    expect(initial).not.toContain('declare const egg')
+    expect(initial).not.toContain('net-lan/sync-pattern')
+    expect(JSON.stringify(histories[1])).toContain('Host test guide')
+    expect(JSON.stringify(histories[1])).toContain('declare const egg')
+  })
+
+  it('reports layout as observations and lets the agent refine an already passing app', async () => {
+    const initialLayout = { viewportWidth: 500, viewportHeight: 400, overflowY: 41, controlsOutsideViewport: 1 }
+    mocks.runtime.mockResolvedValue({ ok: true, coverage: { startup: 'passed' }, scenarios: [], initialLayout })
+    replies(
+      answer([toolCall('check_egg', {})]),
+      answer([toolCall('write_file', { path: 'adjust.css', content: 'main{gap:8px}' }), toolCall('finish', {})])
     )
     await expect(run(job())).resolves.toMatchObject({ ok: true })
-    expect(JSON.stringify(histories[1])).toContain('Call set_plan')
-    expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toContain('export const ready')
+    expect(histories[1]).toContainEqual(expect.objectContaining({ role: 'tool', content: expect.stringContaining('"overflowY":41') }))
+    expect(JSON.stringify(histories[1])).not.toContain('do not add optional polish')
+    expect(mocks.runtime).toHaveBeenCalledTimes(2)
   })
 
   it('retains scenarios, reruns explicit checks, and reuses a fresh success on finish', async () => {
@@ -440,7 +564,7 @@ describe.each(schedulers)('$name driver lifecycle without network or Electron wi
     expect(mocks.runtime).toHaveBeenCalledTimes(3)
   })
 
-  it('resumes with current workspace, restores scenarios, and asks for a new plan before writes', async () => {
+  it('resumes from current workspace with restored scenarios and allows an immediate edit', async () => {
     fs.writeFileSync(path.join(staging, 'app.js'), 'export const preserved = true;')
     const savedCall = toolCall('check_egg', { scenarios: [scenario] })
     const resume = {
@@ -448,7 +572,7 @@ describe.each(schedulers)('$name driver lifecycle without network or Electron wi
         answer([savedCall]).message, { role: 'tool', tool_call_id: savedCall.id, content: 'passed', _tool: 'check_egg' }],
       turns: 10, rounds: 2, totalTokens: 2000
     }
-    replies(answer([plan(), toolCall('edit_file', { path: 'app.js', old_text: 'true', new_text: 'false' }), toolCall('finish', { summary: 'Ready' })]))
+    replies(answer([toolCall('edit_file', { path: 'app.js', old_text: 'true', new_text: 'false' }), toolCall('finish', { summary: 'Ready' })]))
     const result = await run(job({ resume }))
     expect(result).toMatchObject({ ok: true, turns: 11, verification: { level: 'scenarios' } })
     expect(fs.readFileSync(path.join(staging, 'app.js'), 'utf8')).toBe('export const preserved = false;')
@@ -567,5 +691,42 @@ describe('build driver selection and Pi tool validation', () => {
     replies(answer([plan(), toolCall('finish', {})]))
     expect(await runBuildDriver(job({ resume: snapshots.at(-1)! }))).toMatchObject({ ok: true, stats: { driver: 'fc' } })
     expect(mocks.stream).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Pi working context and disposable experiments', () => {
+  it('uses Pi-selected turns for real requests, retaining the contract, latest test batch and exact provider replay', async () => {
+    const read = answer([toolCall('read_guide', { topic: 'overview' })])
+    const checked = answer([plan(), toolCall('check_egg', { scenarios: [scenario] })])
+    checked.message.reasoning_content = 'fixture-provider-replay'
+    replies(read, checked, answer([toolCall('focus_context', { note: 'Check button spacing next.' })]), answer([toolCall('finish', {})]))
+    expect(await runPiDriver(job())).toMatchObject({ ok: true, verification: { scenariosPassed: 1 } })
+    expect(JSON.stringify(histories[2])).toContain('Host test guide')
+    const last = JSON.stringify(histories[3])
+    expect(last).not.toContain('Host test guide')
+    for (const part of ['Check button spacing next.', 'Build a working timer', 'fixture-provider-replay', 'Start timer', 'Implement the timer']) expect(last).toContain(part)
+    assertLegalHistory(histories[3])
+    expect(snapshots.at(-1)?.scenarios).toEqual([scenario])
+  })
+
+  it('retires only stale pure reads and preserves failed handoffs', async () => {
+    fs.writeFileSync(path.join(staging, 'old.js'), 'const staleString = 0')
+    replies(answer([toolCall('read_file', { path: 'old.js' })]),
+      answer([toolCall('write_file', { path: 'old.js', content: 'const currentString = 1' })]),
+      answer([toolCall('focus_context', { note: '  ' })]), answer([toolCall('finish', {})]))
+    expect(await runPiDriver(job())).toMatchObject({ ok: true, stats: { toolErrors: 1 } })
+    expect(JSON.stringify(histories[1])).toContain('staleString')
+    expect(JSON.stringify(histories[3])).not.toContain('staleString')
+    expect(JSON.stringify(histories[3])).toContain('currentString')
+    assertLegalHistory(histories[3])
+  })
+
+  it('does not treat an experiment as a check or a source edit', async () => {
+    replies(answer([toolCall('probe_egg', { script: 'return {passed: true}' })]), answer([toolCall('finish', {})]))
+    expect(await runPiDriver(job())).toMatchObject({ ok: true, verification: { level: 'startup', scenariosPassed: 0 } })
+    expect(mocks.runtime).toHaveBeenCalledTimes(2)
+    expect(mocks.runtime.mock.calls[0][1].probe).toBeDefined()
+    expect(mocks.runtime.mock.calls[1][1].probe).toBeUndefined()
+    expect(JSON.stringify(histories[1])).toContain('experiment')
   })
 })
