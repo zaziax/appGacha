@@ -68,7 +68,9 @@ npm run test           # Unit tests (Vitest)
 npm run typecheck      # Main process, UI and test TypeScript checks
 npm run test:runtime   # Isolated Electron runtime checks
 npm run test:dialogs   # In-app confirmation dialog interactions
-npm run test:mcp       # Real stdio MCP authoring, checks and installation
+npm run verify:desktop # Release preflight for the current desktop platform
+npm run test:mcp       # CLI and stdio MCP authoring, install, per-app updates and rollback
+npm run test:wishboard # Run the optional Wishboard lab in an isolated test profile. The standard UI and packaged app exclude it.
 npm run golden:fake    # Golden wish regression — full gacha→probe run (fake AI)
 npm run golden         # Golden wish regression (real AI)
 ```

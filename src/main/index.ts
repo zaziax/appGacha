@@ -18,7 +18,6 @@ import * as net from './net/coordinator'
 import { initTray, destroyTray } from './tray'
 import { openEgg, getOpenWindowEggIds, closeEggWindowAndWait } from './eggWindow'
 import { openEggSmart, getSpaceEggIds, closeAllSpaceViews } from './space'
-import { stopWishboard } from './wishboard'
 import { getAppSettings, getAiSettings, getEggAutoStart, isSyncDisabledForEgg } from './settings'
 import { syncEgg } from './sync'
 import { peekGachaManifest } from './gachaPkg'
@@ -40,7 +39,6 @@ app.commandLine.appendSwitch('disable-gpu-program-cache')
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'egg', privileges: { standard: true, secure: true, supportFetchAPI: true } },
-  { scheme: 'board-module', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ])
 
 const isSmoke = process.argv.includes('--smoke')
@@ -306,7 +304,6 @@ app.on('activate', () => {
 
 app.on('before-quit', async (event) => {
   closeAllBackends()
-  stopWishboard()
   stopMcp()
   stopTelemetry()
   const spaceIds = getSpaceEggIds()

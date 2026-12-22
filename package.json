@@ -28,13 +28,15 @@
     "golden:fake": "npm run build && electron . --golden fake",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/ui/tsconfig.json && tsc --noEmit -p tests/tsconfig.json",
+    "verify:desktop": "node scripts/check-release.cjs metadata && npm run typecheck && npm test && npm run build && node test-db.cjs && npm run test:desktop",
+    "test:desktop": "node scripts/check-desktop-scope.cjs && node tests/run-dialogs-electron.cjs && node tests/run-runtime-electron.cjs && node tests/run-mcp-electron.cjs && node tests/run-pi-electron.cjs",
     "test:pi": "npm run compile && node tests/run-pi-electron.cjs",
     "test:runtime": "node tests/run-runtime-electron.cjs",
     "test:dialogs": "node tests/run-dialogs-electron.cjs",
     "example:podcast": "npm run compile && node examples/podcast/pack.cjs",
     "cli": "node dist/agent/cli.js",
     "test:mcp": "node tests/run-mcp-electron.cjs",
-    "test:wishboard": "npm run build && node tests/run-wishboard-electron.cjs",
+    "test:wishboard": "npm run compile && node tests/run-wishboard-electron.cjs",
     "pretest:db": "electron-rebuild -w better-sqlite3",
     "test:db": "npm run compile && node test-db.cjs",
     "test:all": "npm run test && npm run test:db",
@@ -47,6 +49,7 @@
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
+    "@electron/asar": "3.4.1",
     "@electron/rebuild": "4.2.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/better-sqlite3": "^7.6.11",
@@ -101,6 +104,9 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/main/wishboard*",
+      "!dist/preload/wishboard*",
+      "!dist/shared/wishboard*",
       "src/renderer/**/*"
     ],
     "extraResources": [

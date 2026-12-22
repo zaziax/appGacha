@@ -68,7 +68,9 @@ npm run test           # 单元测试（Vitest）
 npm run typecheck      # 主进程、UI 和测试的 TypeScript 检查
 npm run test:runtime   # 隔离 Electron 运行时检查
 npm run test:dialogs   # 应用内确认弹窗交互
-npm run test:mcp       # 真实 stdio MCP 创建、检查与入柜链路
+npm run verify:desktop # 当前桌面平台的发布前自动化检查
+npm run test:mcp       # 真实 CLI 和 stdio MCP 创建、检查、入柜、授权升级与还原
+npm run test:wishboard # 单独在临时目录测试随心看板。常规 UI 和发布包均不含该功能。
 npm run golden:fake    # 金标愿望回归——全链路出蛋→探针（假 AI）
 npm run golden         # 金标愿望回归（真 AI）
 ```

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { Plus, GripVertical, Pencil, Trash2, ArrowDownRight, Play, LayoutGrid, Network, LoaderCircle, RefreshCw, X, Sparkles, Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { shelf } from '../shelf'
+import { board } from '../wishboardBridge'
 import { formatAppError, tr } from '../i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { WishboardBuildProgress } from './WishboardBuildProgress'
@@ -51,13 +51,13 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
     setLoadError('')
   }, [])
   const reload = useCallback(() => {
-    shelf.wishboardGet().then(accept).catch(error => setLoadError((error as Error).message))
+    board.get().then(accept).catch(error => setLoadError((error as Error).message))
   }, [accept])
   useEffect(() => {
     reload()
-    return shelf.onWishboardChanged(accept)
+    return board.onChanged(accept)
   }, [accept, reload])
-  useEffect(() => shelf.onWishboardProgress(build => {
+  useEffect(() => board.onProgress(build => {
     const current = stateRef.current
     if (!current?.build?.running || current.build.startedAt !== build.startedAt) return
     accept({ ...current, build })
@@ -67,7 +67,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
     if (savingRef.current) return false
     savingRef.current = true
     setSaving(true)
-    try { accept(await shelf.wishboardConfigure(config)); return true }
+    try { accept(await board.configure(config)); return true }
     catch (error) { reportError(error); reload(); return false }
     finally { savingRef.current = false; setSaving(false) }
   }
@@ -77,7 +77,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
   }
   async function activatePage(pageId: string) {
     if (savingRef.current) return
-    try { accept(await shelf.wishboardActivate(pageId)) }
+    try { accept(await board.activate(pageId)) }
     catch (error) { reportError(error) }
   }
   useLayoutEffect(() => {
@@ -94,7 +94,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
           const rect = element.getBoundingClientRect()
           return { cellId: element.dataset.boardContent!, x: rect.x, y: rect.y, width: rect.width, height: rect.height }
         })
-        void shelf.wishboardViews(rects, show, language).catch(reportError)
+        void board.views(rects, show, language).catch(reportError)
       })
     }
     report()
@@ -105,7 +105,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', report)
-      void shelf.wishboardViews([], false, language).catch(() => {})
+      void board.views([], false, language).catch(() => {})
     }
   }, [active, dimmed, editing, modal, state?.config.revision, state?.build?.running, state?.build?.cellId, reportError, language])
 
@@ -167,7 +167,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
     if (!await updateCells(cells)) return
     setEditor(null)
     if (generate) {
-      try { accept(await shelf.wishboardGenerate(pageId, cell.id, cell.wish, i18n.resolvedLanguage ?? 'en')) }
+      try { accept(await board.generate(pageId, cell.id, cell.wish, i18n.resolvedLanguage ?? 'en')) }
       catch (error) { reportError(error) }
     }
   }
@@ -234,7 +234,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
       <span className="wishboard-build-name">{buildName}</span>
       <span>{t('wishboard.activity.' + (state.build.activity ?? (state.build.phase === 'generating' ? 'connecting' : state.build.phase === 'checking' ? 'testing' : state.build.phase)))}</span>
       <button onClick={() => setBuildDetails(true)}>{t('wishboard.buildDetails')}</button>
-      {running && <button onClick={() => void shelf.wishboardCancel().catch(reportError)}>{t('wishboard.stop')}</button>}
+      {running && <button onClick={() => void board.cancel().catch(reportError)}>{t('wishboard.stop')}</button>}
     </div>}
     <div ref={canvas} className={`wishboard-canvas ${editing ? 'is-editing' : ''}`} aria-label={t('titleBar.wishboard')}
       onPointerDown={event => { if (event.target === event.currentTarget) begin(event, 'create') }} onPointerMove={move} onPointerUp={finish}
@@ -266,7 +266,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
             {cellBuild?.running ? <WishboardBuildProgress build={cellBuild} active={active} onDetails={() => setBuildDetails(true)} /> : editing ? <button className="wishboard-cell-wish" disabled={locked} onClick={() => openEditor(cell)}>
               <p>{cell.wish || t('wishboard.prompt')}</p><span><Sparkles size={13} />{t(module ? 'wishboard.changeWish' : 'wishboard.generate')}</span>
             </button> : !module ? <button className="wishboard-cell-wish" disabled={locked} onClick={() => openEditor(cell)}><Plus size={21} /><p>{cell.wish || t('wishboard.prompt')}</p><span>{t('wishboard.generate')}</span></button>
-              : runtime?.error ? <div className="wishboard-placeholder"><p>{t('wishboard.runtimeFailed')}</p><button className="wishboard-button" onClick={() => void shelf.wishboardReload(cell.id).catch(reportError)}><RefreshCw size={14} />{t('wishboard.retry')}</button></div>
+              : runtime?.error ? <div className="wishboard-placeholder"><p>{t('wishboard.runtimeFailed')}</p><button className="wishboard-button" onClick={() => void board.reload(cell.id).catch(reportError)}><RefreshCw size={14} />{t('wishboard.retry')}</button></div>
                 : !runtime?.ready ? <div className="wishboard-placeholder"><LoaderCircle size={20} className="animate-spin" /></div> : null}
           </div>
           {editing && <button className="wishboard-resize" disabled={locked} aria-label={t('wishboard.resize')} onPointerDown={event => begin(event, 'resize', cell)}><ArrowDownRight size={17} /></button>}
@@ -285,7 +285,7 @@ export function WishboardView({ active, dimmed, onToast }: Props) {
           {state.build.error && <p className="wishboard-cell-error">{typeof state.build.error === 'string' && state.build.error.startsWith('wishboard.') ? t(state.build.error) : tr(t, state.build.error)}</p>}
           <div className="wishboard-dialog-actions">
             {state.config.active !== state.build.pageId && <button className="wishboard-button" onClick={() => { void activatePage(state.build!.pageId); setBuildDetails(false) }}>{t('wishboard.showBuildCell')}</button>}
-            {running && <button className="wishboard-button" onClick={() => void shelf.wishboardCancel().catch(reportError)}>{t('wishboard.stop')}</button>}
+            {running && <button className="wishboard-button" onClick={() => void board.cancel().catch(reportError)}>{t('wishboard.stop')}</button>}
           </div>
         </>}
         {editor && <form onSubmit={event => { event.preventDefault(); void submit(true) }}>

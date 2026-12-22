@@ -3,7 +3,6 @@ import path from 'node:path'
 import { getAppSettings, setAppSettings } from './settings'
 import { initTray } from './tray'
 import { attachSpaceHost } from './space'
-import { attachWishboardHost } from './wishboard'
 import { t } from './i18n'
 
 let shelfWindow: BrowserWindow | null = null
@@ -113,7 +112,6 @@ export function createShelfWindow(opts?: { show?: boolean }): BrowserWindow {
   shelfWindow.on('closed', () => { shelfWindow = null; clearClosePromptTimer() })
   // 扭蛋空间：登记宿主窗口，蛋视图叠加在本窗口 contentView 上
   attachSpaceHost(shelfWindow)
-  attachWishboardHost(shelfWindow)
   loadShelfUi(shelfWindow)
   shelfWindow.on('show', () => sendToShelf('shelf:shown', {}))
   // 开发期默认带上 DevTools，便于定位渲染层问题

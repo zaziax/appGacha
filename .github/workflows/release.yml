@@ -53,6 +53,8 @@ jobs:
           npm run build
           node test-db.cjs
         shell: bash
+      - name: Test desktop runtime and agent workflows
+        run: npm run test:desktop
       - name: Build Windows NSIS installer
         if: matrix.platform == 'windows'
         run: npx --no-install electron-builder --win --x64 --publish never

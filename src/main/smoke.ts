@@ -211,22 +211,23 @@ export async function runShelfSmoke(expectedEggs: number): Promise<boolean> {
 
   try {
     await waitForLoad(win)
-    // React 渲染是异步的：轮询等蛋卡片就位（最多 5 秒）
-    const probe = await win.webContents.executeJavaScript(`(async (expected) => {
+    // 等待 React 挂载默认页的主导航，收藏柜在第一次切换时才挂载。
+    const probe = await win.webContents.executeJavaScript(`(async () => {
       const eggs = await shelf.list()
       for (let i = 0; i < 50; i++) {
-        if (document.querySelectorAll('.egg-card').length >= expected) break
+        if (document.querySelector('.titlebar-nav button')) break
         await new Promise(r => setTimeout(r, 100))
       }
       return {
         bridge: typeof shelf === 'object',
         count: eggs.length,
-        cards: document.querySelectorAll('.egg-card').length
+        tabs: document.querySelectorAll('.titlebar-nav button').length
       }
-    })(${expectedEggs})`)
+    })()`)
 
     const pass =
       probe.bridge === true &&
+      probe.tabs === 3 &&
       probe.count === expectedEggs &&
       consoleErrors.length === 0
     console.log(`[smoke] shelf probe=${JSON.stringify(probe)} expected=${expectedEggs} consoleErrors=${consoleErrors.length}`)

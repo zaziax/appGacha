@@ -15,7 +15,7 @@ async function suite(root) {
   const { WishboardStore } = require('../dist/main/wishboardStore')
   const { registerShelfChannels, registerWindowControls } = require('../dist/main/shelf')
   const { createShelfWindow, markQuitting } = require('../dist/main/shelfWindow')
-  const { closeWishboardViews } = require('../dist/main/wishboard')
+  const { attachWishboardHost, registerWishboardChannels, closeWishboardViews, stopWishboard } = require('../dist/main/wishboard')
   const repository = new WishboardStore(path.join(app.getPath('userData'), 'wishboard.json'))
   const initial = repository.read()
   initial.config.pages[0].cells = [
@@ -92,9 +92,13 @@ async function suite(root) {
   fs.mkdirSync(app.getPath('userData'), { recursive: true })
   fs.writeFileSync(path.join(app.getPath('userData'), 'settings.json'), JSON.stringify({ ai: { baseURL: 'http://127.0.0.1:' + server.address().port, model: 'fixture', apiKeyPlain: 'fixture' }, app: { lang: 'en' } }))
   fs.writeFileSync(path.join(app.getPath('userData'), 'usage-statistics-notice.txt'), '1')
-  process.env.APPGACHA_UI_DEV_URL = require('node:url').pathToFileURL(path.join(project, 'dist/ui/index.html')).href
-  registerShelfChannels(); registerWindowControls()
+  process.env.APPGACHA_UI_DEV_URL = require('node:url').pathToFileURL(path.join(root, 'ui/index.html')).href
+  require('electron').session.defaultSession.registerPreloadScript({
+    type: 'frame', filePath: path.join(project, 'dist/preload/wishboardShelf.js')
+  })
+  registerShelfChannels(); registerWindowControls(); registerWishboardChannels()
   const win = createShelfWindow({ show: false })
+  attachWishboardHost(win)
   const read = expression => win.webContents.executeJavaScript(expression)
   const until = async (condition, label) => {
     for (let i = 0; i < 200; i++) { if (await condition()) return; await wait(40) }
@@ -129,29 +133,29 @@ async function suite(root) {
     await wait(60)
     await read("[...document.querySelectorAll('.wishboard-dialog button')].find(b=>b.textContent==='Save wish').click()")
     await until(async () => await read("!document.querySelector('.wishboard-dialog') && document.querySelectorAll('.wishboard-cell').length===1"), 'saved drawn cell')
-    const firstCell = (await read('window.shelf.wishboardGet()')).config.pages.find(page=>page.name==='Layout test').cells[0]
+    const firstCell = (await read('window.wishboard.get()')).config.pages.find(page=>page.name==='Layout test').cells[0]
     const grip = await read("document.querySelector('.wishboard-grip').getBoundingClientRect().toJSON()")
     await dragMouse([grip.x + 7, grip.y + 6], [grip.x + 7 + canvasBox.width / 12 * 3, grip.y + 6 + canvasBox.height / 12 * 3])
     await until(async () => {
-      const current = (await read('window.shelf.wishboardGet()')).config.pages.find(page=>page.name==='Layout test').cells[0]
+      const current = (await read('window.wishboard.get()')).config.pages.find(page=>page.name==='Layout test').cells[0]
       return current.x === firstCell.x + 3 && current.y === firstCell.y + 3
     }, 'grid-aligned move')
     const resizer = await read("document.querySelector('.wishboard-resize').getBoundingClientRect().toJSON()")
     await dragMouse([resizer.x + 8, resizer.y + 8], [resizer.x + 8 + canvasBox.width / 12, resizer.y + 8 + canvasBox.height / 12])
     await until(async () => {
-      const current = (await read('window.shelf.wishboardGet()')).config.pages.find(page=>page.name==='Layout test').cells[0]
+      const current = (await read('window.wishboard.get()')).config.pages.find(page=>page.name==='Layout test').cells[0]
       return current.width === firstCell.width + 1 && current.height === firstCell.height + 1
     }, 'grid-aligned resize')
     await read("[...document.querySelectorAll('.wishboard-pages button')].find(b=>b.textContent==='Wishboard').click()")
     await until(async () => await read("document.querySelectorAll('.wishboard-cell').length===3"), 'original page preserved')
     console.log('PASS: real pointer drawing, wish saving, movement, resizing and page switching')
     async function generate(id, wish) {
-      await read(`window.shelf.wishboardGenerate('home',${JSON.stringify(id)},${JSON.stringify(wish)},'en')`)
+      await read(`window.wishboard.generate('home',${JSON.stringify(id)},${JSON.stringify(wish)},'en')`)
       if (wish === 'training') {
         await until(async () => await read("!!document.querySelector('.wishboard-cell .wishboard-build-panel')"), 'in-cell build progress')
         assert.ok(await read("!!document.querySelector('[aria-label=\"Wishboard — building a tool\"]')"), 'Navigation lost background build indicator')
         await read("[...document.querySelectorAll('.wishboard-pages button')].find(b=>b.textContent==='Layout test').click()")
-        await until(async () => (await read('window.shelf.wishboardGet()')).config.active !== 'home', 'navigation during build')
+        await until(async () => (await read('window.wishboard.get()')).config.active !== 'home', 'navigation during build')
         await read("document.querySelector('.wishboard-progress button').click()")
         await until(async () => await read("!!document.querySelector('.wishboard-dialog .wishboard-build-history')"), 'live progress details')
         await read("[...document.querySelectorAll('.titlebar-nav button')].find(b=>b.textContent==='Machine').click()")
@@ -160,12 +164,12 @@ async function suite(root) {
         await read("document.querySelector('.wishboard-progress button').click()")
         await until(async () => await read("!!document.querySelector('.wishboard-dialog')"), 'return to progress')
         await read("[...document.querySelectorAll('.wishboard-dialog button')].find(b=>b.textContent==='Go to this tool').click()")
-        await until(async () => (await read('window.shelf.wishboardGet()')).config.active === 'home', 'locate generating cell')
+        await until(async () => (await read('window.wishboard.get()')).config.active === 'home', 'locate generating cell')
         await until(async () => await read("document.querySelector('.wishboard-cell .wishboard-build-meta')?.textContent.includes('Received')"), 'streamed character count')
         if (process.env.APPGACHA_BOARD_SCREENSHOT) fs.writeFileSync(process.env.APPGACHA_BOARD_SCREENSHOT + '.progress.png', (await win.webContents.capturePage()).toPNG())
       }
-      await until(async () => !(await read('window.shelf.wishboardGet()')).build.running, 'build '+wish)
-      const build = (await read('window.shelf.wishboardGet()')).build
+      await until(async () => !(await read('window.wishboard.get()')).build.running, 'build '+wish)
+      const build = (await read('window.wishboard.get()')).build
       assert.equal(build.phase, 'ready', JSON.stringify(build))
       assert.ok(build.startedAt && build.finishedAt >= build.startedAt, 'Build timing missing')
       assert.ok(build.activities.some(entry => entry.activity === 'testing'), 'Interaction check was not reported')
@@ -185,8 +189,8 @@ async function suite(root) {
     console.log('PASS: AI stream, schema/graph validation and real isolated interaction checks; verification data stays private')
     win.showInactive()
     await read("[...document.querySelectorAll('button')].find(b=>b.textContent==='Use board').click()")
-    await until(async () => Object.keys((await read('window.shelf.wishboardGet()')).runtime).length === 3, 'live modules')
-    await until(async () => Object.values((await read('window.shelf.wishboardGet()')).runtime).every(item=>item.ready), 'live ready')
+    await until(async () => Object.keys((await read('window.wishboard.get()')).runtime).length === 3, 'live modules')
+    await until(async () => Object.values((await read('window.wishboard.get()')).runtime).every(item=>item.ready), 'live ready')
     const contents = id => webContents.getAllWebContents().find(wc => wc.getURL()==='board-module://'+id+'/index.html')
     assert.equal(win.contentView.children.length, 3, 'Live views did not attach')
     async function addRecord(id, date, amount) {
@@ -212,9 +216,9 @@ async function suite(root) {
     await read("document.querySelector('.wishboard-dialog-close').click()")
     await until(async () => win.contentView.children.length === 3, 'views restored')
     const before = repository.read()
-    await read("window.shelf.wishboardGenerate('home','training','break','en')")
-    await until(async () => !(await read('window.shelf.wishboardGet()')).build.running, 'failed update')
-    assert.equal((await read('window.shelf.wishboardGet()')).build.phase, 'failed')
+    await read("window.wishboard.generate('home','training','break','en')")
+    await until(async () => !(await read('window.wishboard.get()')).build.running, 'failed update')
+    assert.equal((await read('window.wishboard.get()')).build.phase, 'failed')
     const savedFailure = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'wishboard-build.json'), 'utf8'))
     assert.equal(savedFailure.phase, 'failed', 'Failure was not persisted')
     assert.ok(savedFailure.error && savedFailure.updatedAt, 'Failure diagnostics were not persisted')
@@ -222,14 +226,14 @@ async function suite(root) {
     assert.ok(await read("(()=>{const error=document.querySelector('.wishboard-cell-error');return error.previousElementSibling.tagName==='HEADER' && error.getBoundingClientRect().height>0})()"), 'Failure is hidden below tool content')
     assert.deepEqual(repository.read(), before, 'Failed candidate changed existing module/data')
     console.log('PASS: incompatible update preserves previous module, records and connections')
-    await read("window.shelf.wishboardGenerate('home','training','slow','en')")
+    await read("window.wishboard.generate('home','training','slow','en')")
     await wait(150)
-    await read('window.shelf.wishboardCancel()')
-    await until(async () => !(await read('window.shelf.wishboardGet()')).build.running, 'cancelled update')
-    assert.equal((await read('window.shelf.wishboardGet()')).build.phase, 'cancelled')
+    await read('window.wishboard.cancel()')
+    await until(async () => !(await read('window.wishboard.get()')).build.running, 'cancelled update')
+    assert.equal((await read('window.wishboard.get()')).build.phase, 'cancelled')
     closeWishboardViews()
-    await read("window.shelf.wishboardViews([...document.querySelectorAll('[data-board-content]')].map(el=>{const r=el.getBoundingClientRect();return {cellId:el.dataset.boardContent,x:r.x,y:r.y,width:r.width,height:r.height}}),true,'en')")
-    await until(async () => Object.values((await read('window.shelf.wishboardGet()')).runtime).every(item=>item.ready), 'reopened modules')
+    await read("window.wishboard.views([...document.querySelectorAll('[data-board-content]')].map(el=>{const r=el.getBoundingClientRect();return {cellId:el.dataset.boardContent,x:r.x,y:r.y,width:r.width,height:r.height}}),true,'en')")
+    await until(async () => Object.values((await read('window.wishboard.get()')).runtime).every(item=>item.ready), 'reopened modules')
     assert.equal(await contents('comparison').executeJavaScript("document.querySelector('#result').textContent"), '40 / 20')
     console.log('PASS: cancellation and reopening preserve saved records and rebuild derived views')
     await read("localStorage.setItem('appgacha-lang','zh')")
@@ -248,7 +252,7 @@ async function suite(root) {
     console.log('PASS: Chinese/English navigation and controls, persisted layout, minimum window width')
     console.log('PASS: fixture requests '+requestCount)
   } finally {
-    markQuitting(); closeWishboardViews(); win.destroy(); server.closeAllConnections(); server.close()
+    markQuitting(); stopWishboard(); win.destroy(); server.closeAllConnections(); server.close()
   }
 }
 async function main() {
@@ -262,6 +266,12 @@ async function main() {
   }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'appgacha-board-test-'))
   try {
+    // Keep the experimental renderer outside dist, including after a failed test.
+    const { build } = await import('vite')
+    await build({
+      configFile: path.resolve(__dirname, '../src/ui/vite.config.ts'),
+      mode: 'wishboard', build: { outDir: path.join(root, 'ui') }
+    })
     const env = { ...process.env, APPGACHA_BOARD_TEST_ROOT: root }
     delete env.ELECTRON_RUN_AS_NODE
     process.exitCode = await new Promise((resolve, reject) => {

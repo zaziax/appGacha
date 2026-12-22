@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
-import { Egg, Sparkles, Minus, Square, X, Copy, LayoutGrid, Settings, User, PanelLeft, PanelsTopLeft, LoaderCircle } from 'lucide-react'
+import { Egg, Sparkles, Minus, Square, X, Copy, LayoutGrid, Settings, User, PanelLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { shelf, AuthStatus } from '../shelf'
 import { UserPanel } from './UserPanel'
 
 interface Props {
-  view: 'machine' | 'shelf' | 'space' | 'wishboard'
-  onViewChange: (v: 'machine' | 'shelf' | 'space' | 'wishboard') => void
+  view: 'machine' | 'shelf' | 'space' | 'lab'
+  onViewChange: (v: 'machine' | 'shelf' | 'space' | 'lab') => void
   gachaRunning: boolean
-  boardRunning?: boolean
+  extraTab?: React.ReactNode
   gachaStage: string | null
   onImport: () => void
   onSettings: () => void
@@ -21,7 +21,7 @@ interface Props {
 
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '')
 
-export function TitleBar({ view, onViewChange, gachaRunning, boardRunning, gachaStage, onImport, onSettings, onRequestLogin, onUserPanelOpenChange }: Props) {
+export function TitleBar({ view, onViewChange, gachaRunning, extraTab, gachaStage, onImport, onSettings, onRequestLogin, onUserPanelOpenChange }: Props) {
   const { t } = useTranslation()
   const [maximized, setMaximized] = useState(false)
   const [auth, setAuth] = useState<AuthStatus>({ loggedIn: false })
@@ -88,13 +88,7 @@ export function TitleBar({ view, onViewChange, gachaRunning, boardRunning, gacha
               view === 'space' ? 'bg-text text-white' : 'text-text hover:bg-[#DCD0C0]'}`}>
             <PanelLeft className="w-3.5 h-3.5" strokeWidth={2.5} />{t('titleBar.space')}
           </button>
-          <button onClick={() => onViewChange('wishboard')}
-            aria-label={t(boardRunning ? 'wishboard.buildInProgress' : 'titleBar.wishboard')}
-            title={t(boardRunning ? 'wishboard.buildInProgress' : 'titleBar.wishboard')}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-extrabold transition-colors ${
-              view === 'wishboard' ? 'bg-text text-white' : 'text-text hover:bg-[#DCD0C0]'}`}>
-            {boardRunning ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" strokeWidth={2.5} /> : <PanelsTopLeft className="w-3.5 h-3.5" strokeWidth={2.5} />}{t('titleBar.wishboard')}
-          </button>
+          {extraTab}
         </div>
       </div>
 

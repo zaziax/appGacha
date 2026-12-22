@@ -1,7 +1,6 @@
 import type { McpStatus, McpConnectionConfig } from '../../shared/mcp'
 import type { EggStorageStatus } from '../../shared/eggStorage'
 import type { AuthChangedEvent } from '../../shared/auth'
-import type { WishboardConfig, WishboardState, BoardViewRect, BoardBuild } from '../../shared/wishboard'
 
 export interface EggInfo {
   eggId: string
@@ -188,15 +187,6 @@ export interface PendingBuild {
 }
 
 export interface ShelfBridge {
-  wishboardGet(): Promise<WishboardState>
-  wishboardConfigure(config: WishboardConfig): Promise<WishboardState>
-  wishboardActivate(pageId: string): Promise<WishboardState>
-  wishboardGenerate(pageId: string, cellId: string, wish: string, lang: string): Promise<WishboardState>
-  wishboardCancel(): Promise<void>
-  wishboardViews(rects: BoardViewRect[], visible: boolean, lang: string): Promise<void>
-  wishboardReload(cellId: string): Promise<void>
-  onWishboardChanged(callback: (state: WishboardState) => void): () => void
-  onWishboardProgress(callback: (build: BoardBuild) => void): () => void
   eggStorageStatus(): Promise<EggStorageStatus>
   chooseEggDirectory(copyExisting: boolean): Promise<EggStorageStatus>
   resetEggDirectory(copyExisting: boolean): Promise<EggStorageStatus>
